@@ -1,15 +1,14 @@
 name: Intel dual-AOT build probe
 
 on:
-  push:
-    branches: [ci/intel-9614-dual-aot]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   package:
-    if: github.repository == 'MarrasFederico/Strata'
+    if: github.repository == 'MarrasFederico/Strata' && github.ref == 'refs/heads/ci/intel-9614-dual-aot'
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     steps:
