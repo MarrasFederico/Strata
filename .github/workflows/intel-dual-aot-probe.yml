@@ -3,7 +3,6 @@ name: Intel dual-AOT build probe
 on:
   push:
     branches: [ci/intel-9614-dual-aot]
-    paths: [.github/workflows/intel-dual-aot-probe.yml]
 
 permissions:
   contents: read
