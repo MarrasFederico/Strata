@@ -1,0 +1,95 @@
+name: Intel dual-AOT build probe
+
+on:
+  push:
+    branches: [ci/intel-9614-dual-aot]
+    paths: [.github/workflows/intel-dual-aot-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'MarrasFederico/Strata'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 68d642db54d4e41054f74ff09d9d173dbcaa446d
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential git curl gnupg ca-certificates python3-venv ninja-build patchelf pkg-config zlib1g-dev ocl-icd-libopencl1
+          curl -fsSL https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB | sudo gpg --dearmor -o /usr/share/keyrings/oneapi.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/oneapi.gpg] https://apt.repos.intel.com/oneapi all main' | sudo tee /etc/apt/sources.list.d/oneapi.list
+          curl -fsSL https://repositories.intel.com/gpu/intel-graphics.key | sudo gpg --dearmor -o /usr/share/keyrings/intel-graphics.gpg
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/intel-graphics.gpg] https://repositories.intel.com/gpu/ubuntu jammy unified' | sudo tee /etc/apt/sources.list.d/intel-graphics.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends intel-oneapi-compiler-dpcpp-cpp-2026.1 intel-oneapi-mkl-devel-2026.1 libze1 libze-dev
+          set +u
+          source /opt/intel/oneapi/setvars.sh >/dev/null
+          set -u
+          if ! command -v ocloc >/dev/null; then
+            sudo apt-get install -y --no-install-recommends intel-ocloc
+          fi
+          command -v ocloc
+          python3 -m venv "$RUNNER_TEMP/build-venv"
+          "$RUNNER_TEMP/build-venv/bin/pip" install --no-cache-dir 'cmake>=3.28' zstandard
+          df -h .
+
+      - name: Build and verify the Linux package
+        run: |
+          set -euo pipefail
+          tla="$RUNNER_TEMP/sycl-tla"
+          git init -q "$tla"
+          git -C "$tla" fetch --depth 1 https://github.com/intel/sycl-tla.git 4b30dfe378fced73129423a2ab791cc800823763
+          git -C "$tla" checkout --detach FETCH_HEAD
+          test "$(git -C "$tla" rev-parse HEAD)" = 4b30dfe378fced73129423a2ab791cc800823763
+          test "$(git rev-parse HEAD)" = 68d642db54d4e41054f74ff09d9d173dbcaa446d
+          export PATH="$RUNNER_TEMP/build-venv/bin:$PATH"
+          export PYTHON="$RUNNER_TEMP/build-venv/bin/python"
+          export STRATA_CMAKE_EXTRA="-DSTRATA_SYCL_TLA_DIR=$tla -DSTRATA_SYCL_TLA_ATTN=ON -DSTRATA_SYCL_TLA_EXPERT_GU=ON -DSTRATA_SYCL_I8_ESIMD=ON"
+          export AOT=bmg-g21,bmg-g31 MIN_RUNTIME=0.1.78 JOBS=2
+          export OUT="$RUNNER_TEMP/pkg" BUILD="$RUNNER_TEMP/sycl-build"
+          sh tools/packaging/build_sycl_port_linux.sh 2>&1 | tee "$RUNNER_TEMP/b60-build.log"
+          folder=0.1.79-linux-x86_64-sycl-port
+          package="$OUT/$folder"
+          jq -e '.version == "0.1.79" and .backend == "sycl" and .platform == "linux-x86_64" and .min_runtime == "0.1.78" and (.archs|sort) == ["bmg-g21","bmg-g31"]' "$package/engine-component.json"
+          "$PYTHON" tools/packaging/package_engine.py --verify "$package"
+          test "$(env -i "$package/strata-q4-lite" --version)" = 'strata-q4-lite 0.1.79'
+          env -i "$package/strata" --version | grep -F '0.1.79'
+          while IFS= read -r -d '' binary; do
+            if readelf -h "$binary" >/dev/null 2>&1; then
+              { readelf --version-info "$binary" | grep -Eo 'GLIBC_[0-9.]+' || test "${PIPESTATUS[*]}" = '0 1'; }
+            fi
+          done < <(find "$package" -type f -print0) > "$RUNNER_TEMP/glibc-versions.txt"
+          glibc=$(sort -V "$RUNNER_TEMP/glibc-versions.txt" | tail -1)
+          test -n "$glibc"
+          test "$(printf '%s\n' "$glibc" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35
+          mkdir -p "$RUNNER_TEMP/deliverable"
+          archive="strata-q4-lite-$folder.tar.gz"
+          tar -C "$OUT" -czf "$RUNNER_TEMP/deliverable/$archive" "$folder"
+          (cd "$RUNNER_TEMP/deliverable" && sha256sum "$archive" > "$archive.sha256")
+          cp "$package/engine-component.json" "$RUNNER_TEMP/deliverable/"
+
+      - name: Upload the package if checks passed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: strata-q4-lite-0.1.79-linux-dual-aot-test
+          path: ${{ runner.temp }}/deliverable
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: intel-dual-aot-build-log
+          path: ${{ runner.temp }}/b60-build.log
+          if-no-files-found: ignore
+          retention-days: 7
