@@ -16,6 +16,7 @@
 #include "ncx_kernels.hpp"
 #include "ncx_kvarena.hpp"
 #include "ncx_pack.hpp"
+#include "ncx_ram_pin.hpp"
 #include "ncx_elastic_hip.hpp"
 #include "ncx_peer.hpp"
 #include "ncx_vision.hpp"
@@ -1427,25 +1428,42 @@ void Engine::setup_experts() {
             if (arch.integrated && !std::getenv("NCX_UMA_RAM_TIER")) ram_budget_gib = 0;
 #endif
         }
-        uint64_t budget = (uint64_t)(ram_budget_gib * 1073741824.0);
+        const uint64_t budget = (uint64_t)(ram_budget_gib * 1073741824.0);
+        std::vector<uint64_t> expert_ends;
         uint64_t off = 0;
-        std::vector<int> pinned;
         for (int g : order) {
-            if (off + pack.experts[(size_t)g].bytes > budget) break;
-            tier.pin_off[(size_t)g] = (int64_t)off;
-            off += pack.experts[(size_t)g].bytes;
-            pinned.push_back(g);
+            const uint64_t bytes = pack.experts[(size_t)g].bytes;
+            if (bytes > budget - off) break;
+            off += bytes;
+            expert_ends.push_back(off);
         }
-        tier.pin_bytes = off;
-        if (off > 0) {
-            CK(cudaMallocHost(&tier.h_pin, (size_t)off));
+        const ncx::PinnedPrefix pinned = ncx::try_pinned_expert_prefix(expert_ends, [&](uint64_t size) {
+            uint8_t* mem = nullptr;
+            const cudaError_t status = cudaMallocHost(&mem, (size_t)size);
+            if (status == cudaErrorMemoryAllocation) {
+                (void)cudaGetLastError();
+                return false;
+            }
+            CK(status);
+            tier.h_pin = mem;
+            return true;
+        });
+        if (pinned.bytes < off) {
+            std::fprintf(stderr, "[ncx] pinned expert RAM allocation reduced from %.2f GiB to %.2f GiB; "
+                         "remaining experts use the model file\n", off / 1073741824.0, pinned.bytes / 1073741824.0);
+        }
+        tier.pin_bytes = pinned.bytes;
+        if (pinned.count > 0) {
+            for (size_t i = 0; i < pinned.count; ++i)
+                tier.pin_off[(size_t)order[i]] = (int64_t)(i == 0 ? 0 : expert_ends[i - 1]);
             const int nth = 16;
             std::vector<std::thread> th;
             for (int t = 0; t < nth; ++t)
                 th.emplace_back([&, t]() {
-                    for (size_t i = (size_t)t; i < pinned.size(); i += nth) {
-                        const ncx::Expert& x = pack.experts[(size_t)pinned[i]];
-                        if (!pack.pread_all(tier.h_pin + tier.pin_off[(size_t)pinned[i]], x.off, x.bytes)) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
+                    for (size_t i = (size_t)t; i < pinned.count; i += nth) {
+                        const size_t g = (size_t)order[i];
+                        const ncx::Expert& x = pack.experts[g];
+                        if (!pack.pread_all(tier.h_pin + tier.pin_off[g], x.off, x.bytes)) { std::fprintf(stderr, "expert read failed\n"); std::exit(8); }
                     }
                 });
             for (auto& x : th) x.join();

@@ -251,6 +251,11 @@ if(_nc_target_cuda_archs)
   set_target_properties(ncx_vision_test PROPERTIES CUDA_ARCHITECTURES "${_nc_target_cuda_archs}")
 endif()
 
+if(_nc_standalone OR STRATA_BUILD_TESTS)
+  add_executable(ncx_ram_pin_test ncx/ncx_ram_pin_test.cpp)
+  add_test(NAME ncx_ram_pin COMMAND ncx_ram_pin_test)
+endif()
+
 # ---- ncx CPU routed experts (nc-cuda lane): compute VRAM-pool misses in place on the CPU from RAM slabs ----
 # Baseline TU (pool, scalar kernels, dispatch) + AVX2 / AVX-512 TUs with per-file flags, chosen at runtime.
 set(_ncx_cpuexp_srcs ncx/ncx_cpu_expert.cpp)
