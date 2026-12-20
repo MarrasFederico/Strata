@@ -76,7 +76,20 @@ inline void sim_uncharge(State& s, const void* p) {
 
 inline cudaError_t alloc_locked(State& s, void** p, size_t bytes, unsigned flags) {
     if (s.sim_budget != 0 && s.sim_used + bytes > s.sim_budget) return cudaErrorMemoryAllocation;
-    const cudaError_t e = cudaHostAlloc(p, bytes, flags);
+#if defined(_WIN32) && defined(STRATA_USE_HIP)
+    cudaError_t e = ::strata::hip_compat::host_register_setting() == 1 ? cudaErrorMemoryAllocation   // forced: skip the driver
+                                                                         : cudaHostAlloc(p, bytes, flags);
+#else
+    cudaError_t e = cudaHostAlloc(p, bytes, flags);
+#endif
+#if defined(_WIN32) && defined(STRATA_USE_HIP)
+    // The reserves and the guarded buffers are the ones the engine cannot run without: where the driver cannot pin at
+    // all (Hyper-V GPU-P) they are registered pages, charged and released like any other (free_locked -> cudaFreeHost).
+    if (e == cudaErrorMemoryAllocation && ::strata::hip_compat::host_pinning_unavailable()) {
+        (void) cudaGetLastError();
+        e = ::strata::hip_compat::host_alloc_registered(p, bytes, flags);
+    }
+#endif
     if (e == cudaSuccess) sim_charge(s, *p, bytes);
     return e;
 }
@@ -122,6 +135,9 @@ inline void pin_reserve_take() {
     std::lock_guard<std::mutex> g(s.mu);
     if (s.taken) return;
     s.taken = true;
+#if defined(_WIN32) && defined(STRATA_USE_HIP)
+    (void) ::strata::hip_compat::host_pinning_unavailable();   // decide before the arena can spend the budget
+#endif
     const uint64_t soft_mib = pin_detail::soft_reserve_default_mib();
     if (soft_mib == 0) return;
     const uint64_t hard_mib = soft_mib / 4 > 64 ? soft_mib / 4 : 64;

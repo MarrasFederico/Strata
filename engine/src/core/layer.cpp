@@ -1067,7 +1067,7 @@ int64_t qsa_kv_host_pinned_cells() { return g_kv_lazy_min_cells; }
 #if defined(_WIN32) && defined(STRATA_USE_HIP)
 namespace {
 
-cudaError_t register_mapped_pages(void** host, size_t bytes, bool portable) {
+cudaError_t register_doorbell_pages(void** host, size_t bytes) {
     // VirtualAlloc commits whole, page-aligned regions. Each field owns its own region.
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
@@ -1077,8 +1077,7 @@ cudaError_t register_mapped_pages(void** host, size_t bytes, bool portable) {
     const size_t rounded = (bytes + page - 1) / page * page;
     void* memory = VirtualAlloc(nullptr, rounded, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!memory) return cudaErrorMemoryAllocation;
-    const auto status = portable ? pin_register(memory, rounded, cudaHostRegisterMapped | cudaHostRegisterPortable)
-                                 : cudaHostRegister(memory, rounded, cudaHostRegisterMapped);
+    const auto status = cudaHostRegister(memory, rounded, cudaHostRegisterMapped);
     if (status != cudaSuccess) {
         VirtualFree(memory, 0, MEM_RELEASE);
         return status;
@@ -1087,32 +1086,9 @@ cudaError_t register_mapped_pages(void** host, size_t bytes, bool portable) {
     return cudaSuccess;
 }
 
-// Keep each graph input at a fixed address. HIP can accept a registered page even
-// when it refuses a small pinned allocation in a Windows GPU-P guest.
-bool qsa_alloc_host_staging(int32_t*& dst, bool& registered, size_t bytes, const char* name) {
+bool qsa_alloc_host_staging(int32_t*& dst, size_t bytes, const char* name) {
     void* memory = nullptr;
-    auto status = host_alloc_guarded(&memory, bytes, cudaHostAllocMapped | cudaHostAllocPortable);
-    registered = false;
-    if (status == cudaErrorMemoryAllocation) {
-        status = register_mapped_pages(&memory, bytes, true);
-        if (status == cudaSuccess) {
-            registered = true;
-            dst = static_cast<int32_t*>(memory);   // release on rollback even if the device alias fails
-            void* device = nullptr;
-            status = cudaHostGetDevicePointer(&device, memory, 0);
-            if (status == cudaSuccess && !device) status = cudaErrorInvalidValue;
-        }
-        if (status != cudaSuccess) {
-            (void) cudaGetLastError();
-            std::fprintf(stderr, "qsa_state_init: registered page %s for %s failed: %s\n",
-                         registered ? "mapping" : "allocation", name, cudaGetErrorString(status));
-            return false;
-        }
-        static std::atomic<bool> reported{false};
-        if (!reported.exchange(true, std::memory_order_relaxed))
-            std::fprintf(stderr, "qsa_state_init: using registered Windows pages for %s after hipHostMalloc OOM\n", name);
-        return true;
-    }
+    const auto status = host_alloc_guarded(&memory, bytes, cudaHostAllocMapped | cudaHostAllocPortable);
     if (status != cudaSuccess || !memory) {
         std::fprintf(stderr, "qsa_state_init: pinned allocation for %s (%zu bytes) failed: %s\n",
                      name, bytes, status == cudaSuccess ? "null host pointer" : cudaGetErrorString(status));
@@ -1123,24 +1099,12 @@ bool qsa_alloc_host_staging(int32_t*& dst, bool& registered, size_t bytes, const
 }
 
 void qsa_release_staging(QsaState& st) {
-    auto release = [](int32_t*& host, bool& registered) {
-        if (!host) return;
-        if (registered) {
-            if (pin_unregister(host) != cudaSuccess) {
-                std::fprintf(stderr, "qsa_state_init: could not unregister the staging page\n");
-                return;
-            }
-            VirtualFree(host, 0, MEM_RELEASE);
-            registered = false;
-        } else {
-            auto& budget = pin_detail::st();
-            std::lock_guard<std::mutex> guard(budget.mu);
-            pin_detail::free_locked(budget, host);
-        }
-        host = nullptr;
-    };
-    release(st.host_step, st.registered_step);
-    release(st.host_pos, st.registered_pos);
+    auto& budget = pin_detail::st();
+    std::lock_guard<std::mutex> guard(budget.mu);
+    pin_detail::free_locked(budget, st.host_step);
+    pin_detail::free_locked(budget, st.host_pos);
+    st.host_step = nullptr;
+    st.host_pos = nullptr;
 }
 
 }  // namespace
@@ -1492,8 +1456,8 @@ uint64_t qsa_state_init(const ModelGeometry& g, int64_t max_cells, void* base, Q
     st.pos_dev = c.take<int32_t>((uint64_t) s.n_head);
     // the pinned staging the uploads copy FROM - see the note on `host_step` in the header
 #if defined(_WIN32) && defined(STRATA_USE_HIP)
-    if (!qsa_alloc_host_staging(st.host_step, st.registered_step, strata::kernels::qsa_step_bytes() + sizeof(int32_t), "host_step") ||
-        !qsa_alloc_host_staging(st.host_pos, st.registered_pos, (size_t) s.n_head * sizeof(int32_t), "host_pos")) {
+    if (!qsa_alloc_host_staging(st.host_step, strata::kernels::qsa_step_bytes() + sizeof(int32_t), "host_step") ||
+        !qsa_alloc_host_staging(st.host_pos, (size_t) s.n_head * sizeof(int32_t), "host_pos")) {
         qsa_release_staging(st);
         return 0;
     }
@@ -2013,7 +1977,7 @@ uint64_t doorbell_init(const ModelGeometry& g, int64_t k, Doorbell& db) {
     auto allocate = [&](size_t n, auto& h, auto& d, const char* field) {
         void* host = nullptr;
 #if defined(_WIN32) && defined(STRATA_USE_HIP)
-        const auto status = db.registered_pages ? register_mapped_pages(&host, n, false)
+        const auto status = db.registered_pages ? register_doorbell_pages(&host, n)
                                                 : cudaHostAlloc(&host, n, cudaHostAllocMapped);
 #else
         const auto status = cudaHostAlloc(&host, n, cudaHostAllocMapped);

@@ -541,6 +541,12 @@ For diagnosis, `STRATA_HIP_DOORBELL_HOST_REGISTER=1` starts with registered page
 Use `STRATA_HIP_DOORBELL_HOST_REGISTER=0` to use the driver's mapped allocation alone. Leaving the variable
 unset uses registration only after an allocation reports out of memory.
 
+The buffers the engine cannot run without (the verify window's mapped staging, the session staging, and the
+pinned-memory headroom taken before the expert arena) go through one allocator that registers ordinary pages when
+even a 4 KiB `hipHostMalloc` is refused, as in a Hyper-V GPU-P guest. A real shortage still fails as before.
+`STRATA_HIP_STAGING_HOST_REGISTER=1` forces it for diagnosis and `0` disables it; unset is automatic. Optional
+buffers are not changed: they keep falling back to pageable memory.
+
 ## RDNA2 (gfx1030)
 
 The RX 6800 / 6800 XT / 6900 XT / 6950 XT run the same kernels: wave32 and 64 KiB of LDS per workgroup. RDNA2 has no
