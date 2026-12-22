@@ -20,9 +20,9 @@ def card(i, gb, cc="8.6"):
 
 
 class Numbers(unittest.TestCase):
-    def test_experts_are_the_pack_less_trunk_and_section2(self):
-        self.assertAlmostEqual(N.experts_gib("Ultra"), 47.217 - 4.95 - 0.10, places=1)
-        self.assertAlmostEqual(N.experts_gib("Compact"), 35.53 - 4.95 - 0.10, places=1)
+    def test_experts_are_section_four_of_each_pack(self):
+        self.assertEqual(N.experts_gib("Ultra") * 2**30, 45_325_910_016)
+        self.assertEqual(N.experts_gib("Compact") * 2**30, 32_981_778_432)
 
     def test_kv_per_token(self):
         self.assertAlmostEqual(N.kv_gib(1024 * 1024, "bf16", dmtp5=False), 8 * 1280 * 1048576 / 2 ** 30, places=3)       # 10 GiB for a million tokens in bf16 (ncx_main.cu)

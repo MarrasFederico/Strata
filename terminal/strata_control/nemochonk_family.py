@@ -15,6 +15,7 @@ a source set by hand (config key "nemochonk_source", environment STRATA_NEMOCHON
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 
@@ -37,6 +38,8 @@ FILE_PREFIX = "NemoChonk-Nano-95B-A7B-"
 BUILDS = ("Ultra", "Compact")
 DEFAULT_BUILD = "Ultra"
 MODEL_FILES = {"Ultra": "NemoChonk-Nano-95B-A7B-Ultra.strata", "Compact": "NemoChonk-Nano-95B-A7B-Compact.strata"}
+# Section 4 length at byte 0x20 + 64 * 4 + 8 of each pinned pack (the sum of its 28 x 512 expert sizes).
+EXPERT_BYTES = {"Ultra": 45_325_910_016, "Compact": 32_981_778_432}
 DMTP5_FILE = "NemoChonk-Nano-95B-A7B-DMTP5.strata"
 VISION_FILE = "NemoChonk-Nano-95B-A7B-Vision.strata"
 #: the tokenizer folder next to the packs (what serve and the engine read): tekken.json is the engine's tokenizer, tokenizer.json + chat_template.jinja the Python side's
@@ -442,12 +445,19 @@ def free_ram_gib(total_gib, available_gib=None) -> float:
     return max(0.0, total - IDLE_OS_USE_GIB)
 
 
+def pin_budget_gib(experts_gib: float, available_gib: float) -> float:
+    """Keep the usual RAM-limited budget. Round up a full pack only if the reserve allows it."""
+    if available_gib < experts_gib:
+        return round(max(0.0, available_gib), 2)
+    return min(math.ceil(experts_gib * 100), math.floor(available_gib * 100)) / 100
+
+
 def pinned_ram_gib(experts_gib, total_gib, available_gib=None, *, profile=None, user_reserve_gib=None, extra_gib: float = 0.0) -> float:
     """The RAM (GiB) the engine may pin for the experts that do not fit in video memory (ncx `--ram-gib`): the free RAM less the profile's reserve (and `extra_gib`, e.g. the picture reader's weights
-    when it runs on the processor), never below 0 and never more than the experts need.  ncx's own default (the free RAM less 20 GiB) is the conservative rule the owner does not want."""
+    when it runs on the processor), never below 0 and rounded up to cover all experts if they fit.  ncx's own default (the free RAM less 20 GiB) is the conservative rule the owner does not want."""
     free = free_ram_gib(total_gib, available_gib)
     keep = ram_reserve_gib(profile, total_gib, user_reserve_gib)
-    return round(max(0.0, min(float(experts_gib or 0.0), free - keep - float(extra_gib or 0.0))), 2)
+    return pin_budget_gib(float(experts_gib or 0.0), free - keep - float(extra_gib or 0.0))
 
 
 def vram_cap_gib(card_gib, reserve_mib=None, hold_gib=0.0):

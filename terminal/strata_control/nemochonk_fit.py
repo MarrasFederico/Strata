@@ -299,8 +299,8 @@ def dmtp5_wanted_metal(choice) -> bool:
 # =========================================================================================================== our pack rules
 
 def experts_gib(build: str) -> float:
-    """The routed experts of a build (the pack less the trunk and Section 2): 28 layers x 512 experts."""
-    return max(0.0, F.FILES[F.build_file(build)][0] / GIB - TRUNK_GIB - SECTION2_GIB)
+    """The routed experts of a build (Section 4 of the pack)."""
+    return F.EXPERT_BYTES[build] / GIB
 
 
 def memory_gb(build: str) -> float:
@@ -554,7 +554,7 @@ def plan(build: str, cards, ram_gib: float, *, ctx: int = F.DEFAULT_CONTEXT, slo
     return {"build": build, "tier": chosen, "tier_mode": MODE_OF[chosen], "tier_flag": tier, "ctx": want_ctx, "kv": kv, "slots": slots, "elastic": elastic,
             "dmtp5": use_dmtp5, "dmtp5_refused": refused, "vram_hold_gib": round(hold, 2), "vision": bool(vision), "vision_device": vdev if vision else None, "vision_ram_gib": round(vision_ram, 2),
             "vision_words": (F.METAL_NO_PICTURES_WORDS if backend == "metal" else vision_words(vdev, bool(vision))), "backend": backend, "vram_use_gib": round(vram_use, 2), "ram_use_gib": round(ram_use, 2), "ssd_gib": round(ssd, 2), "experts_gib": round(experts, 2),
-            "profile": profile, "ram_reserve_gib": round(keep, 2), "ram_free_gib": round(free_ram, 2), "ram_budget_gib": round(max(0.0, min(experts, free_ram - keep - vision_ram)), 2) if not unified else 0.0,
+            "profile": profile, "ram_reserve_gib": round(keep, 2), "ram_free_gib": round(free_ram, 2), "ram_budget_gib": F.pin_budget_gib(experts, free_ram - keep - vision_ram) if not unified else 0.0,
             "experts_vram_gib": round(exp_vram, 2), "experts_ram_gib": round(exp_ram, 2), "resident_pct": round(resident_pct, 1), "fits": fits, "need_more_gib": round(need_more, 2),
             "words": words, "warnings": warnings, "unified": bool(unified), "cards": used_cards, "source": "table"}
 
