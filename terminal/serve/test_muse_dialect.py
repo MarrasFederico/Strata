@@ -433,8 +433,9 @@ class AdversarialStreamTest(unittest.TestCase):
         for size in (1, 2, 3, 5, 7, 1000):
             self.assertEqual(chunks(text, size), want, size)
 
-    def test_literal_lines_follow_their_newlines_at_every_split(self):
-        for text in ("x = 2\n>>>>>>> REPLACE\nend", "Title\n```python\nx = 1\n```\nend", "intro\n\n> quote\nend"):
+    def test_literals_follow_buffered_text_at_every_split(self):
+        for text in ("x = 2\n>>>>>>> REPLACE\nend", "Title\n```python\nx = 1\n```\nend", "intro\n\n> quote\nend",
+                     "List<`T`> is generic", "if (a <`b`)", "Vec<'<'>", "partial </`T`>"):
             wire = " to=user" + MSG + text + "<|eot|>"
             for split in range(len(wire) + 1):
                 parser = MuseOutputParser()

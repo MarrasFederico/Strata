@@ -4276,8 +4276,8 @@ class MuseOutputParser(JsonOutputParser):
             if kind == "reasoning":
                 out.append(Event("reasoning", chunk))
             elif kind == "literal":
-                # A literal cannot open a call. Emit the newlines held for a possible call before bypassing feed.
-                if self.state == "content" and self.buf and not self.buf.strip("\n"):
+                # A literal cannot open a call. Emit any held newlines or partial tag before it.
+                if self.state == "content" and self.buf:
                     out.append(Event("content", self._track(self.buf)))
                     self.buf = ""
                 out.append(Event("content", chunk))                  # rejected/quoted/fenced block: bypass recover=True
