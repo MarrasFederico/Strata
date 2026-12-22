@@ -16327,7 +16327,13 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
     if effort:
         cfg["reasoning_effort"] = glimmer_family.reasoning_level(effort)
     cfg["sampling"] = dict(glimmer_family.SAMPLING_DEFAULTS)
-    if gpu.get("count", 1) > 1 or a.gpu is not None:
+    if n_gpus > 1:
+        # Glimmer takes a count in --gpus. Expose that many selected devices in engine order (Main last with roles).
+        indices = [int(c["index"]) if isinstance(c, dict) else int(c) for c in multi]
+        cfg["gpu"] = indices[-n_gpus:] if gpu["index"] == indices[-1] else indices[:n_gpus]
+        cfg["gpu_order"] = "as_given"
+        cfg["gpus_asked"] = True
+    elif gpu.get("count", 1) > 1 or a.gpu is not None:
         cfg["gpu"] = gpu["index"]
         cfg["gpus_asked"] = True
     if a.host:
