@@ -104,6 +104,20 @@ class Gate(unittest.TestCase):
         with mock.patch.object(F, "backend_shipped", side_effect=lambda b, *a, **k: b == "cuda"), self.assertRaises(SystemExit):
             strata_setup.install_nemochonk(self.args(yes=True, model=None, context=None, vision=None), F.FAMILY, gpu, True, [], None, [], 8080, 64.0, None)
 
+    def test_launcher_reports_the_automatic_pack_fallback(self):
+        def notices(*sizes):
+            cards = [dict(index=i, vendor="nvidia", vram_gb=gib) for i, gib in enumerate(sizes)]
+            s = S.LaunchSettings(family="nemochonk", model="Ultra", context=131072)
+            return " ".join(n.text for n in S.check_nemochonk(s, vram_gb=sizes[0], ram_gb=64, vendor="nvidia", cards=cards))
+
+        for sizes in ((24, 24), (24, 24, 16)):
+            text = notices(*sizes)
+            self.assertIn("lead card", text)
+            self.assertNotIn("biggest", text)
+        self.assertNotIn("lead card", notices(24))
+        self.assertNotIn("lead card", notices(48, 48, 16))
+        self.assertIn("biggest", notices(48, 48, 16))
+
     def test_the_launcher_says_it_will_not_start(self):
         s = S.LaunchSettings(family="nemochonk", model="Ultra")
         with mock.patch.object(F, "backend_shipped", side_effect=lambda b, *a, **k: b == "cuda"):

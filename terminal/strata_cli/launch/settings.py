@@ -533,12 +533,16 @@ def check_nemochonk(s: LaunchSettings, *, vram_gb: float | None, ram_gb: float |
     try:
         from strata_control import nemochonk_family, nemochonk_fit
         build = str(s.model) if str(s.model) in nemochonk_family.BUILDS else nemochonk_family.DEFAULT_BUILD
-        gcards = [float(c.get("vram_gb") or 0.0) for c in (cards or []) if str(c.get("vendor") or "").lower() in ("", str(vendor or "").lower()) and c.get("vram_gb")] or ([float(vram_gb)] if vram_gb else [])
+        gpus = [c for c in (cards or []) if str(c.get("vendor") or "").lower() in ("", str(vendor or "").lower()) and c.get("vram_gb")]
+        gcards = [float(c["vram_gb"]) for c in gpus] or ([float(vram_gb)] if vram_gb else [])
         mac = str(vendor or "").lower() == "apple"
         plan_backend = {"amd": "hip", "intel": "sycl"}.get(str(vendor or "").lower(), "cuda")          # the drafting default is per backend and card (nemochonk_family.default_dmtp5); a Mac keeps its own rule below
-        p = nemochonk_fit.plan(build, gcards, float(ram_gb or 0.0), ctx=int(s.context or nemochonk_family.DEFAULT_CONTEXT), unified=bool(unified or mac), mac=mac,
-                               vision=s.vision not in ("off", "no"), vision_device_choice=s.vision if s.vision in ("cpu", "gpu") else None,
-                               dmtp5=nemochonk_mtp_choice(s), kv=s.kv or nemochonk_family.DEFAULT_KV, tier=s.tier or "auto", backend=plan_backend)
+        # For automatic placement the pack planner also checks whether both cards can actually be used.
+        automatic_pair = len(gpus) >= 2 and not (unified or mac or s.gpus or s.gpu_roles or any(c.get("uma") or c.get("unified_gb") for c in gpus))
+        planner = nemochonk_fit.launch_plan if automatic_pair else nemochonk_fit.plan
+        p = planner(build, gpus if automatic_pair else gcards, float(ram_gb or 0.0), ctx=int(s.context or nemochonk_family.DEFAULT_CONTEXT), unified=bool(unified or mac), mac=mac,
+                    vision=s.vision not in ("off", "no"), vision_device_choice=s.vision if s.vision in ("cpu", "gpu") else None,
+                    dmtp5=nemochonk_mtp_choice(s), kv=s.kv or nemochonk_family.DEFAULT_KV, tier=s.tier or "auto", backend=plan_backend)
     except Exception:                                         # noqa: BLE001 - a plan that cannot be worked out stays silent rather than wrong
         return out
     backend = {"amd": "hip", "intel": "sycl", "apple": "metal"}.get(str(vendor or "").lower(), "cuda")
@@ -552,7 +556,7 @@ def check_nemochonk(s: LaunchSettings, *, vram_gb: float | None, ram_gb: float |
     elif p["tier"] == "nvme":
         out.append(Notice("warn", f"NemoChonk-Nano-95B-A7B {build}: {p['words']}.", "It runs, slowly: the Compact build or more RAM or video memory makes it faster."))
     for w in p["warnings"]:
-        if "No graphics card" in w or "biggest" in w:
+        if "No graphics card" in w or "biggest" in w or w.startswith("Multi-GPU peer mode"):
             out.append(Notice("warn", w, ""))
     return out
 

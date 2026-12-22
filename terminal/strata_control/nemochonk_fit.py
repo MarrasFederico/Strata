@@ -630,7 +630,7 @@ def launch_plan(build: str, gpus: list[dict], ram_gib: float, *, backend: str = 
         p["warnings"] = list(p["warnings"]) + [
             "Multi-GPU peer mode is CUDA-only; using the lead card with RAM offload instead."
             if str(backend or "cuda").lower() != "cuda" else
-            "Multi-GPU peer mode requires both cards to hold all experts in video memory; using the lead card with RAM offload instead."
+            "Multi-GPU peer mode is selected automatically only when all experts fit in video memory across both cards. This plan uses the lead card with RAM offload."
         ]
     else:
         lead_gpu = chosen_gpus[0] if chosen_gpus else None
