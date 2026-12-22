@@ -280,6 +280,14 @@ int main() {
                cpu::describe_worker_placement({2, 4}, -1, win, true).find("host not pinned") != std::string::npos,
                "a given list and an unpinned host are said");
 
+        // A topology-based CPU miss cap must not force 16 workers onto a six-CPU list.
+        expect(cpu::auto_miss_worker_override(16, {}, win, 0) == 16, "keep the cap without a list");
+        expect(cpu::auto_miss_worker_override(16, {2}, {}, -1) == 16, "keep the cap with unknown CPU availability");
+        expect(cpu::auto_miss_worker_override(2, {0, 2, 4}, win, 0) == 0, "an explicit list may exceed the cap");
+        expect(cpu::auto_miss_worker_override(16, {14, 15, 16, 17, 18, 19}, win, 0) == 0, "use the requested core count");
+        expect(cpu::auto_miss_worker_override(16, {2, 40}, win, 0) == 0, "use only the available listed CPUs");
+        expect(cpu::auto_miss_worker_override(16, {40}, win, 0) == 16, "keep the cap if no listed CPU is available");
+
         // check_pool_cores: drop what cannot be used, warn about siblings and the host's processor, never refuse
         cpu::PoolCoresCheck c = cpu::check_pool_cores({2, 4, 6, 8}, win, 0);
         expect(c.cpus == std::vector<int>({2, 4, 6, 8}) && c.warnings.empty(), "check: one per core, no warning");

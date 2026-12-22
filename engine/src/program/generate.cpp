@@ -11865,7 +11865,11 @@ int main(int argc, char** argv) {
                !o.pool_measure && !strata::kernels::cpu::active_numa_split().on) {
         const auto topo_pre = strata::kernels::cpu::detect_cpu_topology(true, o.pool_affinity);
         const int cap_w = strata::core::default_auto_cpu_miss_workers((int) topo_pre.worker_cores.size());
-        if (cap_w > 0) o.pool_workers = cap_w;
+        if (cap_w > 0) {
+            const auto& cores = strata::kernels::cpu::pool_cores_setting();
+            o.pool_workers = cores.empty() ? cap_w : strata::kernels::cpu::auto_miss_worker_override(
+                cap_w, cores, strata::kernels::cpu::logical_cpu_layout(), topo_pre.host_core);
+        }
     }
     if (o.pool_measure)
         o.pool_affinity = measure_pool_affinity(srcp, o.pool_workers, !o.no_host_worker, o.pool_tasks);

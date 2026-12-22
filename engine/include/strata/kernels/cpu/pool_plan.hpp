@@ -281,6 +281,12 @@ inline PoolCoresCheck check_pool_cores(const std::vector<int>& list, const std::
     return r;
 }
 
+/// A positive count overrides the user's core list in ExpertPool. Let the pool count usable
+/// entries itself (zero) unless the list is absent or every requested CPU is unavailable.
+inline int auto_miss_worker_override(int cap, const std::vector<int>& cores, const std::vector<LogicalCpuInfo>& layout, int host_cpu) {
+    return check_pool_cores(cores, layout, host_cpu).cpus.empty() ? cap : 0;
+}
+
 /// The start-up line about where the workers run, without the "strata generate: " prefix:
 ///   "CPU workers on logical processors 2,4,...,30 (15 workers, one per physical core; host on 0)".
 /// `layout` empty or a worker/host processor not in it: the OS did not say which processors are SMT siblings, and the
