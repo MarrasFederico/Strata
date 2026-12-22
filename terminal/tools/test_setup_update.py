@@ -135,6 +135,26 @@ class Update(unittest.TestCase):
         self.assertEqual(code, 7)
         up.assert_not_called()
 
+    def test_refresh_targets_each_install_and_keeps_source_mode(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            other = root / "install"
+            for folder, control in ((other, False), (root, False), (root / "second", True)):
+                path = self.config(folder, args=["--native", "x"], args_written=["--native", "x"], state_epoch=1)
+                inherited = {"STRATA_CONTROL_INSTALL": "1", "STRATA_INSTALL_DIR": str(other)} if control else {}
+                with mock.patch.object(setup, "ROOT", root), mock.patch.object(setup, "CONTROL", control), \
+                        mock.patch.dict(setup.os.environ, inherited, clear=True), mock.patch("subprocess.run") as run:
+                    run.return_value.returncode = 1
+                    setup.refresh_untouched_config(path, json.loads(path.read_text(encoding="utf-8")))
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env[setup.acquisition.ENV], "1")
+                if folder != root:
+                    self.assertEqual(env.get("STRATA_CONTROL_INSTALL"), "1")
+                    self.assertEqual(env.get("STRATA_INSTALL_DIR"), str(folder))
+                else:
+                    self.assertNotIn("STRATA_CONTROL_INSTALL", env)
+                    self.assertNotIn("STRATA_INSTALL_DIR", env)
+
     def test_update_auto_refreshes_untouched_stale_config_and_skips_hand_edited(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

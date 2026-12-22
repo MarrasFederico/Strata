@@ -9458,6 +9458,10 @@ def refresh_untouched_config(cfg_path: Path, cfg: dict, a=None) -> bool:
         if getattr(a, "models_dir", None):
             cmd += ["--models-dir", str(a.models_dir)]
     env = {**os.environ, acquisition.ENV: "1"}
+    cfg_dir = cfg_path.parent.resolve()
+    if CONTROL or cfg_dir != ROOT.resolve():
+        env["STRATA_CONTROL_INSTALL"] = "1"
+        env["STRATA_INSTALL_DIR"] = str(cfg_dir)
     try:
         res = subprocess.run(cmd, cwd=str(cfg_path.parent), env=env, capture_output=True, text=True, timeout=180)
     except (OSError, subprocess.SubprocessError):
