@@ -70,6 +70,22 @@ def template_kwargs(kwargs: dict) -> dict:
     return out
 
 
+def closed_thinking_prefix(prompt: str) -> bool:
+    """A custom template may already have supplied the assistant's entire thinking block."""
+    end = len(prompt)
+    while end and prompt[end - 1].isspace():
+        end -= 1
+    if not prompt.endswith("</think>", 0, end):
+        return False
+    start = prompt.rfind("<|im_start|>", 0, end)
+    opening = "<|im_start|>assistant\n<think>"
+    if start < 0 or not prompt.startswith(opening, start):
+        return False
+    # Ignore completed history turns and ambiguous prefixes with more than one block.
+    return all(prompt.find(tag, start + len(opening), end - len("</think>")) < 0
+               for tag in ("<|im_end|>", "<think>", "</think>"))
+
+
 def thinking_enabled(kwargs: dict) -> bool:
     """Does the rendered generation prompt end inside `<think>` (the parser then starts in reasoning)?  Off is `enable_thinking=False` or `reasoning_effort='off'`."""
     kw = kwargs or {}

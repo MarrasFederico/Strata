@@ -110,6 +110,25 @@ class ServiceHooks(Qwen4Family):
         svc.family = None
         return svc
 
+    def test_custom_template_already_closed_thinking(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            template = Path(folder) / "chat_template.jinja"
+            template.write_text("{{ messages[-1].content }}<|im_end|>\n<|im_start|>assistant\n"
+                                "<think>{% if seed is defined %}{{ seed }}</think>\n\n{% endif %}", encoding="utf-8")
+            tok = server.ByteTokenizer()
+            svc = server.Service(server.MockEngine(tok, "OK", max_context=8192), tok, FE.ChatTemplate(template))
+            svc.set_family("qwen4")
+            messages = [{"role": "user", "content": "Quote </think>"}]
+            kw = {"seed": "already done"}
+            ids, thinking, _ = svc.prepare(messages, None, kw, 64)
+            self.assertFalse(thinking)
+            self.assertTrue(tok.decode(ids).endswith("<think>already done</think>\n\n"))
+            self.assertTrue(svc.prepare(messages, None, {}, 64)[1])
+            forced, thinking, _ = svc.prepare(messages, None, kw, 64, force="<tool_call>")
+            self.assertFalse(thinking)
+            self.assertEqual(forced, ids + tok.encode("<tool_call>", parse_special=True))
+
     def test_render_prompt_goes_through_the_dialect_for_the_family(self):
         svc = self.service()
         svc.set_family("qwen4")
