@@ -123,6 +123,27 @@ test('re-preparing a missing custom model leaves the active instance running',as
  }finally{await f.cleanup();}
 });
 
+test('re-preparing a custom model without a published base size stops before unload or install',async()=>{
+ const f=nativeFixture();try{
+  const dir=join(f.directory,'custom model');
+  mkdirSync(dir,{recursive:true});
+  const source=join(dir,'qwen4-compact.gguf');
+  writeFileSync(source,'fixture');
+  const selected='qwen4-35b-a3b-custom-qwen4-custom-compact';
+  addCustomQwen(f,selected,undefined,{baseModel:'custom',own_gguf_dir:dir});
+  await f.control.refresh(true);
+  const active=await finishJob(f.control,f.control.operation('load',{model:'iq2_xs',gpus:[0]}).id);
+  assert.equal(active.state,'done',active.error);
+  const args={family:'qwen4-35b-a3b',model:'Compact',customModelId:selected,context:524288};
+  await assert.rejects(f.control.plan(args),/Qwen4 Custom Compact.*base_model.*published model size/);
+  const failed=await finishJob(f.control,f.control.operation('install',args).id);
+  assert.equal(failed.state,'error');
+  assert.match(failed.error,/Qwen4 Custom Compact.*base_model.*published model size/);
+  assert.deepEqual(f.control.state().instances.map(i=>i.id),[active.result.instanceId]);
+  assert.equal(f.rpcCalls.some(c=>c.name==='strata_install'),false);
+ }finally{await f.cleanup();}
+});
+
 test('re-preparing custom Qwen3.6 models keeps the local folder, label, and 8192 context (#9830)',async()=>{
  const f=nativeFixture();try{
   const variants=[
