@@ -127,16 +127,6 @@ class Pack(unittest.TestCase):
                 self.assertEqual(value(plan["memory_args"], "--ram-gib"), expected)
         self.assertEqual(value(Start(avail=44.216).args(cfg("performance")), "--ram-gib"), "42.21")
 
-    def test_pin_budget_covers_the_last_expert_without_using_the_reserve(self):
-        for build, expected in (("Ultra", "42.22"), ("Compact", "30.72")):
-            with self.subTest(build=build):
-                model = PACK.replace("Ultra", build)
-                args = Start().args(cfg("performance", args=["--serve", "--model", model, "--ctx", "32768"]))
-                self.assertEqual(value(args, "--ram-gib"), expected)
-                plan = N.launch_plan(build, [card(0, 16)], 64, ram_available_gib=60)
-                self.assertEqual(value(plan["memory_args"], "--ram-gib"), expected)
-        self.assertEqual(value(Start(avail=44.216).args(cfg("performance")), "--ram-gib"), "42.21")
-
     def test_full_performance_takes_all_vram_and_pins_the_ram(self):
         for c in (cfg("performance"), cfg()):
             a = Start(64, 60, (24.0,)).args(c)
