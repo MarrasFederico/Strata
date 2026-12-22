@@ -15,6 +15,31 @@ if str(TERMINAL / "tools") not in sys.path:
 from serve import muse_kind as K
 
 
+class GlimmerVocabTest(unittest.TestCase):
+    def test_compare_the_selected_gguf_with_the_profile_tokenizer(self):
+        import struct
+        import tempfile
+        from serve import server
+
+        def string(s):
+            return struct.pack("<Q", len(s)) + s
+
+        with tempfile.TemporaryDirectory() as folder:
+            model = Path(folder) / "model.gguf"
+            model.write_bytes(struct.pack("<4sIQQ", b"GGUF", 3, 0, 2)
+                              + string(b"general.architecture") + struct.pack("<I", 8) + string(b"muse-glimmer")
+                              + string(b"tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, 202048))
+            cfg = {"arch": "muse-glimmer", "cwd": folder, "args": ["--model", model.name]}
+            error = server._glimmer_vocab_error(cfg, 248320)
+            self.assertIn("202048", error)
+            self.assertIn("248320", error)
+            self.assertIn("--export-tokenizer", error)
+            self.assertIsNone(server._glimmer_vocab_error(cfg, 202048))
+            self.assertIsNone(server._glimmer_vocab_error(dict(cfg, arch="qwen4"), 248320))
+            model.unlink()
+            self.assertIsNone(server._glimmer_vocab_error(cfg, 248320))
+
+
 class DetectTest(unittest.TestCase):
     def test_arch(self):
         self.assertTrue(K.is_muse({"arch": "muse-glimmer"}))

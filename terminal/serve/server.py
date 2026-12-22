@@ -10957,6 +10957,22 @@ def _autocorrect_shape_config(cfg: dict) -> None:
             cfg["exe"] = inkling_kind.REFERENCE
 
 
+def _glimmer_vocab_error(cfg: dict, size: int) -> str | None:
+    """A shared tokenizer directory can hold another model's vocabulary (#10965). Never overwrite it."""
+    if not muse_kind.is_muse(cfg):
+        return None
+    model = muse_kind.model_path(cfg)
+    if model is None:
+        return None
+    facts = drafting.gguf_facts(Path(cfg.get("cwd") or ".") / model)
+    expected = (facts or {}).get("vocab")
+    if expected and size > expected:
+        return (f"the tokenizer has {size} entries but the Glimmer GGUF has {expected}. "
+                "Export this GGUF's tokenizer with strata-glimmer --export-tokenizer MODEL.gguf NEW_DIR "
+                "and set the profile's tokenizer to NEW_DIR.")
+    return None
+
+
 def _ensure_shape_tokenizer(cfg: dict, tpath: Path) -> bool:
     """Auto-generate missing `vocab.json` on the fly locally for Hy4-Flash or Inkling-2-Mini (`.strata`/`.gguf`) models
     before failing with 'the model's tokenizer is missing'. Local-only (zero network calls on the start path)."""
@@ -11348,6 +11364,10 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
     if (tpath / "vocab.json").exists():
         import strata_tokenizer as ST
         vocab = json.loads((tpath / "vocab.json").read_text(encoding="utf-8"))
+        if a.engine == "strata":
+            problem = _glimmer_vocab_error(cfg, len(vocab))
+            if problem:
+                ap.error(f"{tpath / 'vocab.json'}: {problem}")
         tokens = [None] * len(vocab)
         for t, i in vocab.items():
             tokens[i] = t
