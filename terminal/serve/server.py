@@ -6285,7 +6285,8 @@ class Service:
         """The hardware sampler behind GET /metrics (serve/telemetry.py), recording this server's tok/s too."""
         if getattr(self, "telemetry", None) is None:
             from serve.telemetry import Telemetry
-            amd = getattr(self, "backend", None) == "hip"
+            backend = getattr(self, "backend", None)
+            amd = backend == "hip"
             # The cards the HIP runtime itself enumerates, asked of the engine package, so the Windows ADL2 reader's card
             # number lines up with the engine's (#7900XTX + RX 550: the registry lists the old card first, HIP enumerates
             # only the XTX).  None before the engine starts, or off Windows: the reader keeps the registry's list.
@@ -6296,7 +6297,7 @@ class Service:
                                        gpu_index=int(getattr(self, "gpu_index", 0) or 0),
                                        gpu_indices=getattr(self, "gpu_indices", None),
                                        amd=amd,
-                                       hip_names=hip_names)
+                                       hip_names=hip_names, sycl=backend == "sycl")
             if getattr(self, "engine", None) is not None and hasattr(self.engine, "gpu_busy"):
                 # #1317 / #6473: the quick frozen-engine check does not end an engine whose GPU is busy (a long prompt
                 # chunk on a slow card, or one active stage of a multi-GPU split, keeps a GPU at work while the host sleeps)

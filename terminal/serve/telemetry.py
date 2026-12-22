@@ -2096,7 +2096,7 @@ class Telemetry:
     ACTIVE_INTERVAL_S = 1.0
     IDLE_AFTER_S = 15.0
     IDLE_INTERVAL_S = 10.0
-    def __init__(self, extra=None, gpu_index=0, gpu_indices=None, amd=False, hip_names=None):
+    def __init__(self, extra=None, gpu_index=0, gpu_indices=None, amd=False, hip_names=None, *, sycl=False):
         """`extra()` -> dict of more series to record each second (the server's tok/s).  `gpu_index`: the card the
         engine runs on, numbered as nvidia-smi and NVML number them (by PCI bus); `gpu_indices`: all of them when
         the model is split across several (issue #112) - the gpu_* readings are then their total (memory, power,
@@ -2110,7 +2110,14 @@ class Telemetry:
         self.now: dict = {}
         self.hist = collections.defaultdict(lambda: collections.deque(maxlen=HISTORY))
         idx = list(gpu_indices) if gpu_indices and len(gpu_indices) > 1 else [gpu_index]
-        readers = [(i, monitor_reader(i, amd, hip_names)) for i in idx]
+        # On mixed hosts NVML can see an unrelated card even though the engine is running on Intel.
+        if sycl and not amd and sys.platform.startswith("linux"):
+            readers = [(i, _Intel(i)) for i in idx]
+            for _, reader in readers:
+                if not reader.ok():
+                    reader.note = "Intel GPU telemetry is unavailable"
+        else:
+            readers = [(i, monitor_reader(i, amd, hip_names)) for i in idx]
         self.gpus = [(i, g) for i, g in readers if g.ok()] or readers[:1]
         self.gpu = self.gpus[0][1]
         try:
