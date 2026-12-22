@@ -221,10 +221,10 @@ class MuseGlimmerServingVision(unittest.TestCase):
             eng.last = {"finish": "stop", "generated": 1, "prompt_tokens": 68}
             yield True
         eng._control = fake_control
-        toks = list(eng.generate_batched([1, vision.PATCH, 2], 1, {"strata_hy4_images": ["sample.png"]}, threading.Event()))
+        toks = list(eng.generate_batched([1, vision.PATCH, 2], 1, {"strata_hy4_images": [r"C:\John Smith\photo%20.png"]}, threading.Event()))
         self.assertEqual(toks, [42])
         self.assertEqual(len(sent), 1)
-        self.assertTrue(sent[0].startswith("GEN 1 image=sample.png "))
+        self.assertTrue(sent[0].startswith(r"GEN 1 image=C:\John%20Smith\photo%2520.png "))
 
     def test_image_drain_flag_blocks_may_go_solo(self):
         import queue
