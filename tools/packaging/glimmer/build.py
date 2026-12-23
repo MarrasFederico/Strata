@@ -363,6 +363,22 @@ def stage_files(plan: Plan, stage: Path, exe: Path) -> None:
             shutil.copy2(src, stage / "licenses" / name)
 
 
+def stage_windows_hip_runtime(rocm_bin: Path, stage: Path) -> None:
+    # As in the Windows HIP engine, keep the runtime and its dependencies beside the exe.
+    # The generic packager treats amdhip64 as a driver and won't collect it from --search.
+    from tools.hip.dll_closure import dll_closure
+
+    roots = []
+    for pattern in ("amdhip64_*.dll", "amd_comgr*.dll"):
+        matches = sorted(f.name for f in rocm_bin.glob(pattern) if f.is_file())
+        if not matches:
+            raise SystemExit(f"missing HIP runtime {pattern} in {rocm_bin}")
+        roots.extend(matches)
+    for name in dll_closure(rocm_bin, roots):
+        if not (stage / name).exists():
+            shutil.copy2(rocm_bin / name, stage / name)
+
+
 def version_line(stage: Path, plan: Plan) -> str:
     env = dict(os.environ)
     if os.name != "nt":
@@ -438,6 +454,8 @@ def execute(plan: Plan, args) -> int:
                     if dll.stem.lower().endswith("d"):
                         continue
                     shutil.copy2(dll, stage / dll.name)
+        elif plat.startswith("windows") and backend == "hip":
+            stage_windows_hip_runtime(Path(os.environ["ROCM_PATH"]) / "bin", stage)
         first = version_line(stage, plan)
         words = first.split()
         if len(words) < 2 or words[0] != PROGRAM or words[1] != plan["version"]:

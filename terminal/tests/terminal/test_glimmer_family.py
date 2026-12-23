@@ -186,6 +186,37 @@ def test_mcp_catalog_pictures_and_cli_integration(tmp_path, monkeypatch):
     assert "IST Austria DASLab" in (row_iq3s.get("credit") or "")
 
 
+def test_packaging_glimmer_windows_hip_runtime(tmp_path, monkeypatch):
+    import runpy
+    import pytest
+    from tools.hip import dll_closure
+
+    build = runpy.run_path(str(ROOT.parent / "tools" / "packaging" / "glimmer" / "build.py"))
+    stage_runtime = build["stage_windows_hip_runtime"]
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    rocm = tmp_path / "bin"
+    rocm.mkdir()
+    (rocm / "amdhip64_7.dll").write_bytes(b"runtime")
+    with pytest.raises(SystemExit, match="amd_comgr"):
+        stage_runtime(rocm, stage)
+    for name in ("amd_comgr.dll", "rocm_kpack.dll", "msvcp140.dll", "unrelated.dll"):
+        (rocm / name).write_bytes(b"test")
+
+    closure = dll_closure.dll_closure
+    imports = {"amdhip64_7.dll": ["ROCM_KPACK.DLL", "kernel32.dll"], "rocm_kpack.dll": ["msvcp140.dll"]}
+
+    def resolve(folder, roots):
+        return closure(folder, roots, lambda p: imports.get(p.name, []))
+
+    monkeypatch.setattr(dll_closure, "dll_closure", resolve)
+    stage_runtime(rocm, stage)
+    assert {p.name for p in stage.iterdir()} == {"amdhip64_7.dll", "amd_comgr.dll", "rocm_kpack.dll", "msvcp140.dll"}
+    (stage / "msvcp140.dll").write_bytes(b"already staged")
+    stage_runtime(rocm, stage)
+    assert (stage / "msvcp140.dll").read_bytes() == b"already staged"
+
+
 def test_packaging_glimmer_dry_run_all_platforms():
     import importlib.util
     repo_root = ROOT.parent
