@@ -311,6 +311,10 @@ for form, items in (("anyOf", {"anyOf": [S, O]}), ("oneOf", {"oneOf": [S, O]}), 
         add(f"11031-{form}-{shape}", qwen("manage_connections", **{k: json.dumps(v) for k, v in params.items()}),
             [("manage_connections", {"connections": mixed})], tools=[manage], notes=0 if shape == "direct" else 1,
             source="#11031: string/object unions preserve every field of object items")
+    for shape, inner in (("list", ["plain", 123]), ("singular", {"connection": ["plain", None]})):
+        add(f"11031-{form}-{shape}-invalid", qwen("manage_connections", arguments=json.dumps(inner)),
+            [("manage_connections", {"arguments": inner})], tools=[manage], notes=0,
+            source="#11031: other item types still block envelope repair")
 
 
 def run(spec, pieces, stream_tools):

@@ -2278,8 +2278,11 @@ def is_string_array(prop):
 
 def _can_flatten_string_items(value, prop):
     """#11031: objects allowed alongside strings carry fields the client needs."""
-    return (isinstance(value, list) and any(not isinstance(x, str) for x in value)
-            and is_string_array(prop) and not _declares(declared_type(prop["items"]), "object"))
+    if not isinstance(value, list) or not is_string_array(prop):
+        return False
+    # Other item types still go through string_items so an ambiguous envelope stays as written.
+    allowed = (str, dict) if _declares(declared_type(prop["items"]), "object") else str
+    return any(not isinstance(item, allowed) for item in value)
 
 
 def borrowed_parameter(written, props, required):
