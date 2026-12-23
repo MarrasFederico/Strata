@@ -160,6 +160,7 @@ class Serve(unittest.TestCase):
         with ready(True), mock.patch("builtins.print"):
             args = server.engine_args(gguf, "C:/engine/shapes/q4_lite/strata.exe", announce=False)
         self.assertNotIn("--parallel", args)
+        self.assertEqual(args[args.index("--batch") + 1], "4")
 
 
 class tempfile_file:
@@ -190,6 +191,10 @@ class CatalogRow(unittest.TestCase):
             self.assertLessEqual(row["parallel_default"], F.MAIN_PARALLEL_MAX)
         with ready(False):
             self.assertTrue(s.qwen4_fit_row("Compact", 32.0, cards)["parallel_ready"])          # NVIDIA: the main route's batch slots do not wait for the standalone host's table
+        for name in ("UD-IQ4_XS", "GSQ-RCO-Q3_K"):
+            self.assertTrue(s.qwen4_fit_row(name, 64.0, cards)["gguf_parallel_ready"])
+        self.assertFalse(row["gguf_parallel_ready"])
+        self.assertFalse(s.qwen4_fit_row("UD-IQ4_XS", 64.0, [])["gguf_parallel_ready"])
         self.assertFalse(s.qwen4_fit_row("UD-Q4_K_XL", 64.0, cards)["parallel_ready"])      # the GGUF build is not on the standalone host
 
 
