@@ -285,3 +285,15 @@ def test_install_glimmer_multi_gpu_writes_gpu_list_matching_gpus_2(tmp_path, mon
     assert "--gpus" not in cfg1["args"]
     assert cfg1["gpu"] == 2
     assert engines.gpu_list(cfg1) == [2]
+
+    # More cards selected than Glimmer can use: keep Main and the last helper in engine order.
+    for role_cards, helper in ((None, 1), ([dict(cards[0], speed=30), dict(cards[1], speed=10), cards[2]], 0)):
+        cfg_files[0].unlink()
+        a._roles = {0: "helper", 1: "helper", 2: "main"}
+        a._roles_cards = role_cards
+        assert S.install_glimmer(a, "glimmer", gpu, False, [], None, [0, 1, 2], 8080, 64.0, None) == 0
+        saved = json.loads(cfg_files[0].read_text(encoding="utf-8"))
+        assert saved["args"][saved["args"].index("--gpus") + 1] == "2"
+        assert saved["gpu_roles"] == {str(helper): "helper", str(1 - helper): "off", "2": "main"}
+        assert engines.gpu_list(saved) == [helper, 2]
+        assert serve_mod.child_env(saved)["CUDA_VISIBLE_DEVICES"] == f"{helper},2"

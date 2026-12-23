@@ -16541,8 +16541,7 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
     except (TypeError, ValueError):
         pass
     multi_cards = _multi_gpu_cards(multi, gpu, hip, amd) if not is_uma else []
-    glimmer_gpus = multi_cards[:2] if len(multi_cards) >= 2 else []
-    n_gpus = 2 if len(glimmer_gpus) >= 2 else 1
+    n_gpus = 2 if len(multi_cards) >= 2 else 1
     folder = glimmer_folder(a)
     own = bool(getattr(a, "gguf_dir", None))
     local = glimmer_family.local_model_in(a.gguf_dir, a.model) if own else None
@@ -16644,11 +16643,16 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
     cfg["sampling"] = dict(glimmer_family.SAMPLING_DEFAULTS)
     if isinstance(getattr(a, "_roles", None), dict):
         from strata_control import gpu_roles as GR
-        rcards = getattr(a, "_roles_cards", None) or (glimmer_gpus if len(glimmer_gpus) >= 2 else [gpu])
-        cfg.update(GR.mirror(GR.parse_saved(a._roles) or a._roles, rcards))
+        rcards = getattr(a, "_roles_cards", None) or multi_cards or [gpu]
+        roles = GR.parse_saved(a._roles) or a._roles
+        # Glimmer uses at most two cards. The helpers come first and Main is last.
+        order = GR.order(roles, rcards)
+        if len(order) > n_gpus:
+            roles = {i: role if i in order[-n_gpus:] else "off" for i, role in roles.items()}
+        cfg.update(GR.mirror(roles, rcards))
         cfg["gpus_asked"] = True
-    elif len(glimmer_gpus) >= 2:
-        cfg["gpu"] = [int(c["index"]) for c in glimmer_gpus]
+    elif n_gpus == 2:
+        cfg["gpu"] = [int(c["index"]) for c in multi_cards[:2]]
         cfg["gpu_order"] = "as_given"
         cfg["gpus_asked"] = True
     elif gpu.get("count", 1) > 1 or a.gpu is not None:
