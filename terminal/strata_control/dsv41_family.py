@@ -325,7 +325,14 @@ def backend_shipped(backend: str | None, platform: str | None = None) -> bool:
 
 
 def engine_offered(backend: str | None, feed=None, platform: str | None = None) -> bool:
-    return backend_shipped(backend, platform)
+    if not backend_shipped(backend, platform):
+        return False
+    packages = getattr(feed, "shape_engines", None)
+    if packages is None:
+        return True
+    be = str(backend or "cuda").lower()
+    plat = platform or ("macos-arm64" if be == "metal" else host_platform())
+    return any(p.shape == SHAPE and p.platform == plat and p.backend == be for p in packages)
 
 
 def not_shipped_words(backend: str | None) -> str:
@@ -335,7 +342,12 @@ def not_shipped_words(backend: str | None) -> str:
 
 
 def not_offered_words(backend: str | None, feed=None) -> str | None:
-    return None if engine_offered(backend, feed) else not_shipped_words(backend)
+    if engine_offered(backend, feed):
+        return None
+    if not backend_shipped(backend):
+        return not_shipped_words(backend)
+    be = str(backend or "cuda").lower()
+    return f"The loaded feed has no DeepSeek-V4.1-Flash-1214 engine for {_BACKEND_LABELS.get(be, be)} on this platform."
 
 
 def sources_doc() -> dict:

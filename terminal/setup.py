@@ -16315,13 +16315,24 @@ def install_dsv41(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted):
                         dspark=dspark_choice, vision_mode=vis_choice)
     say(f"  memory plan: {pl.note}")
 
-    step(3, "Python packages")
-    pip_install(runtime_packages(), "numpy, jinja2, regex, pyyaml, tqdm, requests, cmake, ninja, pillow, psutil, textual (the screens)")
+    # Linux Arc can have the main SYCL engine but no dsv41 package. Let the usual engine check
+    # consult the selected feed (or keep an installed copy) before installing Python dependencies.
+    engine_first = backend == "sycl" and sys.platform.startswith("linux")
 
-    step(4, "the DeepSeek-V4.1-Flash-1214 engine")
+    def python_packages(n):
+        step(n, "Python packages")
+        pip_install(runtime_packages(), "numpy, jinja2, regex, pyyaml, tqdm, requests, cmake, ninja, pillow, psutil, textual (the screens)")
+
+    if engine_first:
+        step(3, "the DeepSeek-V4.1-Flash-1214 engine for Intel Arc (SYCL) on Linux")
+    else:
+        python_packages(3)
+        step(4, "the DeepSeek-V4.1-Flash-1214 engine")
     SHAPE_ENGINE.clear()
     SHAPE_ENGINE["shape"], SHAPE_ENGINE["title"] = dsv41_family.SHAPE, fam["title"]
     _llama, eng, meta, lib_dirs, gpu, _vision = engine_step(a, gpu, hip, amd, cuda_tk, "none")
+    if engine_first:
+        python_packages(4)
 
     step(5, f"downloading {fam['title']} {model}")
     if local is not None:

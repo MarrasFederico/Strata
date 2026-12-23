@@ -18,6 +18,55 @@ from strata_control import retired, shape_engine  # noqa: E402
 
 
 class Dsv41CatalogAndSources(unittest.TestCase):
+    def test_fit_requires_a_matching_engine_when_a_feed_is_loaded(self):
+        from types import SimpleNamespace
+
+        def row(shape, platform, backend):
+            return SimpleNamespace(shape=shape, platform=platform, backend=backend)
+
+        linux = "linux-x86_64"
+        windows = "windows-x86_64"
+        feed = SimpleNamespace(shape_engines=[row(fam.SHAPE, windows, "sycl"), row(fam.SHAPE, linux, "cuda"),
+                                              row("q4_lite", linux, "sycl")])
+        self.assertTrue(fam.engine_offered("sycl", feed, platform=windows))
+        with mock.patch.object(fam, "host_platform", return_value=linux):
+            self.assertTrue(fam.engine_offered("sycl"))
+            info = fit.fit_row(fam.BUILDS[0], 24, 128, backend="sycl", feed=feed)
+            self.assertFalse(info["shipped"])
+            self.assertIn("Intel Arc", info["backend_words"])
+            feed.shape_engines.append(row(fam.SHAPE, linux, "sycl"))
+            self.assertTrue(fam.engine_offered("sycl", feed))
+            self.assertIsNone(fam.not_offered_words("sycl", feed))
+
+    def test_linux_arc_checks_the_engine_before_installing_python_packages(self):
+        from types import SimpleNamespace
+        import setup
+
+        class StopBeforeDownload(Exception):
+            pass
+
+        gpu = {"vram_gb": 24}
+
+        def engine(*args):
+            calls.append("engine")
+            return None, None, {}, [], gpu, "none"
+
+        cases = (("linux", "sycl", ["engine", "python"]), ("win32", "sycl", ["python", "engine"]),
+                 ("linux", "cuda", ["python", "engine"]))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(setup.SHAPE_ENGINE):
+            for platform, backend, expected in cases:
+                args = SimpleNamespace(backend=backend, models_dir=folder, model=fam.BUILDS[-1], context=8192, yes=True)
+                calls = []
+                with (self.subTest(platform=platform, backend=backend),
+                      mock.patch.object(sys, "platform", platform),
+                      mock.patch.object(fam, "host_platform", return_value="windows-x86_64" if platform == "win32" else "linux-x86_64"),
+                      mock.patch.object(setup, "pip_install", side_effect=lambda *a: calls.append("python")),
+                      mock.patch.object(setup, "engine_step", engine),
+                      mock.patch.object(setup, "dsv41_fetch", side_effect=StopBeforeDownload)):
+                    with self.assertRaises(StopBeforeDownload):
+                        setup.install_dsv41(args, fam.FAMILY, gpu, False, [], None, False, 8080, 128, None)
+                    self.assertEqual(calls, expected)
+
     def test_three_five_shard_gsqrco_quants_and_sizes(self):
         self.assertEqual(
             fam.BUILDS,
