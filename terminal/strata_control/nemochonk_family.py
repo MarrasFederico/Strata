@@ -871,9 +871,9 @@ def companion_of(model_path, name: str) -> Path | None:
 # ---- files a person already has: community GGUF builds and the original safetensors folder (the formats PR #10138's engine reads) ----
 
 GGUF_UNSUPPORTED_WORDS = (
-    "NemoChonk GGUF files are not supported by the shipped NemoChonk engine (strata-nemochonk reads Strata's .strata packs only). "
+    "Strata's managed setup rejects this NemoChonk GGUF before the engine starts. "
     "Use Strata's NemoChonk-Nano-95B-A7B Compact (35.5 GiB) or Ultra (47.2 GiB) .strata pack instead "
-    "(install from the Models tab, or `strata launch --family nemochonk --model Compact` / `Ultra`)."
+    "(install from the Models tab, or `strata launch --family nemochonk --model Compact` / `Ultra`)"
 )
 SAFETENSORS_SIZE = "BF16-MXFP4"
 #: names setup, the launcher and the model lists know for such files (never offered for download; the quant word of a GGUF file name, GGUF when it has none we know)

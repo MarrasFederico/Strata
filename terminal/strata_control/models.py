@@ -1324,7 +1324,7 @@ def plan_import(raw_path: str) -> dict:
         messages.extend(p["plain"] for p in projectors)
     candidate = q36_candidate or inkling_candidate or (_candidate_selection(shards) if not (metadata and metadata["architecture"] in ("qwen35moe", *INKLING_ARCHS)) else None)
     if metadata is not None and metadata["architecture"] == "nemochonk":
-        # #10327: the shipped ncx engine reads Strata's .strata packs only, never community .gguf files.
+        # #10327: the managed importer rejects NemoChonk GGUF files before engine launch.
         candidate = None
         issues.append("nemochonk_gguf_unsupported")
         messages.append(nemochonk_family.GGUF_UNSUPPORTED_WORDS)

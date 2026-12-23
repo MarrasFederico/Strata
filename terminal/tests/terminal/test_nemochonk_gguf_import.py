@@ -1,5 +1,4 @@
-"""`strata models import --plan` of a NemoChonk GGUF (#10327): the shipped ncx engine reads Strata's `.strata` Compact/Ultra packs only, so community NemoChonk GGUFs (UD-Q4_K_XL, MXFP4_MOE,
-IQ2_XXS, UD-IQ2_XXS ...) are rejected cleanly with `nemochonk_gguf_unsupported` and a plain message pointing to Strata's `.strata` packs."""
+"""Managed NemoChonk GGUF imports stop before engine launch and suggest the Compact and Ultra packs (#10327, #11048)."""
 
 from __future__ import annotations
 
@@ -62,6 +61,17 @@ class Import(unittest.TestCase):
         self.assertTrue(plan["metadata"]["tokenizer_merges_present"])
         self.assertTrue(any(".strata" in m and "Compact" in m and "Ultra" in m for m in plan["messages"]))
         self.assertIn(F.GGUF_UNSUPPORTED_WORDS, plan["plain_issues"])
+
+    def test_ud_q8_import_explains_where_the_file_was_rejected(self):
+        from strata_cli.cli import _import_problem
+        p = self.write("NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL.gguf", make_gguf(expert_type=42))
+        plan = models.plan_import(str(p))
+        self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"])
+        message = _import_problem(plan)
+        self.assertIn("before the engine starts", message)
+        self.assertIn("Compact", message)
+        self.assertIn("Ultra", message)
+        self.assertFalse(message.endswith(".."))
 
     def test_iq2_xxs_and_mxfp4_ggufs_are_rejected_cleanly(self):
         for fname, etype in (

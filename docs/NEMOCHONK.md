@@ -1,5 +1,9 @@
 # Mistral 5 NemoChonk (`strata-nemochonk`)
 
+> **Using Strata's model manager?** The GGUF examples below describe the native engine. In Strata 0.2.39,
+> `strata models import PATH --plan` rejects files with `general.architecture = nemochonk` before the engine starts.
+> For a managed installation, choose the Compact or Ultra `.strata` pack in the Models tab.
+
 Native Strata multi-SM CUDA + cross-ISA CPU inference engine for the Mistral 5 NemoChonk architecture, loading both Hugging Face sharded safetensors (`params.json`, `tekken.json`, `consolidated-*.safetensors`) and multi-shard native GGUF across all 19 quant formats (`Q4_K`, `Q6_K`, `Q5_K`, `Q3_K`, `Q2_K`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `IQ1_S`, `IQ1_M`, `IQ2_XXS`, `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S`, `IQ4_NL`, `IQ4_XS`, plus `MXFP4`, `F16`, `BF16`, `F32`) directly with zero external runtime dependencies.
 
 Supports both preview scales natively from `params.json` or GGUF metadata:
