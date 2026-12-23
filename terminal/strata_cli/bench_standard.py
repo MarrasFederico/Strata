@@ -199,9 +199,14 @@ class Target:
         return out
 
     def get(self, path: str, timeout: float = 10) -> dict | None:
+        return self._json("GET", path, timeout)
+
+    def _json(self, method: str, path: str, timeout: float, payload: dict | None = None) -> dict | None:
         conn = self.connection(timeout)
         try:
-            conn.request("GET", path, headers=self.headers())
+            body = json.dumps(payload).encode() if payload is not None else None
+            headers = self.headers({"Content-Type": "application/json"} if body else None)
+            conn.request(method, path, body=body, headers=headers)
             response = conn.getresponse()
             body = response.read(8 << 20)
             if response.status != 200:
@@ -213,6 +218,14 @@ class Target:
         finally:
             conn.close()
 
+    def tokenize(self, payload: dict) -> list[int] | None:
+        result = self._json("POST", "/tokenize", 5, payload) or {}
+        ids = result.get("tokens")
+        if (not isinstance(ids, list) or type(result.get("count")) is not int or result["count"] != len(ids)
+                or not all(type(t) is int and t >= 0 for t in ids)):
+            return None
+        return ids
+
 
 def payload_of(spec: dict, model: str | None) -> dict:
     """The request body: the protocol's sampling and thinking settings, every one explicit, plus the fixture's messages and tools."""
@@ -223,6 +236,32 @@ def payload_of(spec: dict, model: str | None) -> dict:
         body["tools"] = spec["tools"]
         body["tool_choice"] = spec.get("tool_choice") or "auto"
     return body
+
+
+def _apply_muse_prefixes(target: Target, model: str | None, specs: list[dict], records: list[dict], extras: dict) -> bool:
+    """Verify suspected reuse after timing. The warmup and performance prompts differ at the leading case tag."""
+    flagged = [(spec, r) for spec, r in zip(specs, records)
+               if spec["phase"] == "performance" and extras[spec["id"]]["unexpected_payload_reuse"]]
+    if not flagged or specs[0]["phase"] != "warmup":
+        return False
+    warmup = target.tokenize(payload_of(specs[0], model))
+    if not warmup or len(warmup) != records[0]["tokens"]["input_tokens"]:
+        return False
+    changed = False
+    for spec, record in flagged:
+        ids = target.tokenize(payload_of(spec, model))
+        if not ids or len(ids) != record["tokens"]["input_tokens"]:
+            continue
+        shared = next((i for i, (a, b) in enumerate(zip(warmup, ids)) if a != b), None)
+        ex = extras[spec["id"]]
+        # An indistinguishable or nearly complete prompt is not evidence of template-only reuse.
+        if (shared is None or shared <= ex["max_shared_prefix_tokens"]
+                or shared + REUSE_SLACK_TOKENS >= min(len(warmup), len(ids))):
+            continue
+        ex["max_shared_prefix_tokens"] = shared
+        ex["unexpected_payload_reuse"] = record["tokens"]["cached_tokens"] > shared + REUSE_SLACK_TOKENS
+        changed = True
+    return changed
 
 
 def stream_chat(target: Target, spec: dict, model: str | None, *, timeout_s: float,
@@ -996,7 +1035,11 @@ def run(target: Target, out: Path | None, *, out_root: Path | None = None, optio
     records = [collector.results[s["id"]][0] for s in selected_specs]
     evidence = [collector.results[s["id"]][1] for s in selected_specs]
     extras = {s["id"]: collector.results[s["id"]][2] for s in selected_specs}
-    tokenizer_note = _apply_family_length_tolerance(records, extras, _non_qwen_family(served_model, props, plan))
+    family = _non_qwen_family(served_model, props, plan)
+    tokenizer_note = _apply_family_length_tolerance(records, extras, family)
+    if (family == "Muse" and target.loopback and not collector.abort
+            and _apply_muse_prefixes(target, served_model, selected_specs, records, extras)):
+        tokenizer_note += ". Shared prefixes checked against the warmup via /tokenize after timing."
 
     for r in records:
         if r["phase"] == "performance" and extras[r["id"]]["unexpected_payload_reuse"]:

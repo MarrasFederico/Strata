@@ -45,6 +45,8 @@ class MockStrata:
         self.max_active = 0
         self.dead = False
         self.lock = threading.Lock()
+        self.alias = "qwen3.8-flash-next"
+        self.probes = []
         self.requests_before = 0
         self.gpu_name = "Mock GPU 12 GB"
         owner = self
@@ -67,7 +69,7 @@ class MockStrata:
                 if self.path == "/health":
                     return self._json(200, {"service": "strata", "loaded": True})
                 if self.path == "/props":
-                    return self._json(200, {"model_alias": "qwen3.8-flash-next", "chat_template": TEMPLATE,
+                    return self._json(200, {"model_alias": owner.alias, "chat_template": TEMPLATE,
                                             "default_generation_settings": {"n_ctx": 131072, "params": {"temperature": 0.7}},
                                             "total_slots": 1, "build_info": "Strata 0.1.45.3",
                                             "model_path": str(owner.model_file), "is_sleeping": False})
@@ -82,6 +84,9 @@ class MockStrata:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
                 rid = re.match(r"\[case ([^\]]+)\]", body["messages"][0]["content"]).group(1)
+                if self.path == "/tokenize":
+                    owner.probes.append(rid)
+                    return self._json(200, owner.script.get(rid, {}).get("render", {}))
                 with owner.lock:
                     owner.bodies.append(body)
                     owner.order.append(rid)
@@ -150,7 +155,7 @@ class MockStrata:
                                                 "function": {"name": call["name"], "arguments": ""}}]}))
                     send(chunk({"tool_calls": [{"index": index, "function": {"arguments": call["arguments"]}}]}))
                 final = chunk({}, finish)
-                prompt = spec["input_tokens_frozen"]
+                prompt = plan.get("prompt", spec["input_tokens_frozen"])
                 output = plan.get("completion_tokens", 50)
                 if plan.get("usage", True):
                     final["usage"] = {"prompt_tokens": prompt, "completion_tokens": output, "total_tokens": prompt + output,
@@ -588,11 +593,61 @@ class RunTests(StandardBase):
         self.assertEqual(doc["run"]["status"], "nonconforming")
         row = self.summary(doc, "prompt-4k", "prompt_tps")
         self.assertEqual(row["n"], 2)
+        self.assertEqual(self.server.probes, [])
         self.assertIn("unexpected cache reuse", row["excluded"][0]["reason"])
         self.assertTrue(any("unexpected reuse of the user payload in performance-prompt-4k-r2" in r
                             for r in doc["extensions"]["status_reasons"]))
         self.assertEqual(self.record(doc, "performance-prompt-4k-r1")["tokens"]["cached_tokens"], 40)
         self.assertEqual(bs.validate(doc), [])
+
+    def test_muse_checks_template_overlap_without_allowing_payload_reuse(self):
+        self.server.alias = "muse-glimmer"
+        self.server.script["warmup"] = {"prompt": 162, "render": {"count": 162, "tokens": [1] * 162}}
+        specs = corpus_specs()
+        ids = [f"performance-prompt-4k-r{i}" for i in (1, 2, 3)]
+        for i, rid in enumerate(ids):
+            n = specs[rid]["input_tokens_frozen"]
+            self.server.script[rid] = {"cached": (0, 148, 149)[i],
+                                       "render": {"count": n, "tokens": [1] * 140 + [i + 2] * (n - 140)}}
+        doc, _ = self.run_standard()
+        self.assertEqual(self.server.probes, ["warmup", *ids[1:]])
+        self.assertIn("/tokenize", doc["extensions"]["tokenizer_note"])
+        row = self.summary(doc, "prompt-4k", "prompt_tps")
+        self.assertEqual(row["n"], 2)
+        self.assertIn("140-token shared template prefix", row["excluded"][0]["reason"])
+        self.assertEqual(doc["run"]["status"], "nonconforming")
+        self.assertEqual(bs.validate(doc), [])
+
+    def test_muse_keeps_distinct_prompts_with_a_longer_template(self):
+        self.server.alias = "glimmer"
+        self.server.script["warmup"] = {"prompt": 162, "render": {"count": 162, "tokens": [1] * 162}}
+        rid = "performance-short-r1"
+        self.server.script[rid] = {"prompt": 164, "cached": 140,
+                                   "render": {"count": 164, "tokens": [1] * 140 + [2] * 24}}
+        doc, _ = self.run_standard()
+        self.assertEqual(self.server.probes, ["warmup", rid])
+        self.assertEqual(self.summary(doc, "short", "prompt_tps")["n"], 3)
+        self.assertEqual(doc["run"]["status"], "complete")
+        self.assertEqual(bs.validate(doc), [])
+
+    def test_muse_keeps_frozen_limit_without_reliable_renderings(self):
+        self.server.alias = "muse-glimmer"
+        self.server.script["warmup"] = {"prompt": 162, "render": {"count": 162, "tokens": [1] * 162}}
+        for spec in self.server.specs.values():
+            if spec["phase"] != "performance":
+                continue
+            n = max(164, spec["input_tokens_frozen"])
+            prefix = {"short": 161, "prompt-4k": 140, "prompt-16k": 140}[spec["case_id"]]
+            render = {"count": n, "tokens": [1] * prefix + [2] * (n - prefix)}
+            if spec["case_id"] == "prompt-4k":
+                render["count"] += 1
+            if spec["case_id"] == "prompt-16k":
+                render["tokens"][-1] = True
+            self.server.script[spec["id"]] = {"prompt": n, "cached": 140, "render": render}
+        doc, _ = self.run_standard()
+        for case in bs.PERFORMANCE_CASES:
+            self.assertEqual(self.summary(doc, case, "prompt_tps")["n"], 0)
+        self.assertEqual(doc["run"]["status"], "nonconforming")
 
     def test_a_prompt_length_off_its_target_is_nonconforming(self):
         original = bs.load_corpus()

@@ -208,6 +208,11 @@ reading needs a new protocol ID.
   plus 8 tokens for merges at the boundary. Above that the user payload was read from the cache: the request is
   left out of the speed summaries, and a performance request makes the run `nonconforming`. Running the protocol twice
   against the same server therefore flags the second run; restart the engine between runs.
+  For Muse Glimmer on loopback the rendered template can exceed the frozen Flash-Next prefix. After timing, the
+  runner calls `/tokenize` on the warmup and the flagged performance prompts. Their leading case tags differ, so
+  the common token IDs before that difference give a conservative prefix allowance, with the same 8-token slack.
+  The runner keeps the frozen check if the renders are unavailable, disagree with the reported lengths or leave
+  no distinct payload beyond the slack. The effective allowance appears in `extensions.request_checks`.
 - **Prompt length.** The measured `input_tokens` of the 4K and 16K cases must stay within 2% of 4,096 and 16,384.
   A different tokenizer or template breaks that and makes the run `nonconforming`.
 - **Truncation.** `finish_reason: "length"` is `truncated`. It stays in the speed summaries and fails a sanity case.
