@@ -40,6 +40,29 @@ def image_cfg(d, **kw):
             "out_dir": str(Path(d) / "out"), **files, **kw}
 
 
+class ManagedStartup(unittest.TestCase):
+    def test_optional_png_imports_before_windows_owner_pipe(self):
+        from serve import server
+
+        class GuardStarted(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as d:
+            config = Path(d) / "run.json"
+            for platform, images, expected in (("win32", True, ["numpy", "PIL.Image"]),
+                                               ("win32", False, []), ("linux", True, [])):
+                with self.subTest(platform=platform, images=images):
+                    cfg = {"images": image_cfg(d)} if images else {}
+                    config.write_text(json.dumps(cfg), encoding="utf-8-sig")
+                    with mock.patch.object(server, "sys", platform=platform), \
+                            mock.patch.object(server.lifeline, "install_stop_handlers"), \
+                            mock.patch.object(server.owner_guard, "start", side_effect=GuardStarted), \
+                            mock.patch("importlib.import_module", side_effect=ImportError) as load:
+                        with self.assertRaises(GuardStarted):
+                            server._main(["--config", str(config), "--owner-fd", "0"])
+                    self.assertEqual([call.args[0] for call in load.call_args_list], expected)
+
+
 class Request(unittest.TestCase):
     CFG = {"max_n": 4, "max_side": 2048}
 

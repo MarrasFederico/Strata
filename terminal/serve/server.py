@@ -11357,6 +11357,21 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         import _thread
         _thread.interrupt_main()
     lifeline.install_stop_handlers(request_stop, finished)
+
+    def read_run_config():
+        data = Path(a.config).read_bytes() if a.config else b""
+        return data, parse_config_text(data.decode("utf-8-sig"), a.config) if a.config else {}   # Notepad adds a BOM
+
+    # On Windows the guard blocks reading stdin. Loading the PNG extensions for
+    # the first time during that read can stall every request until the pipe closes.
+    early = read_run_config() if a.owner_fd is not None and sys.platform == "win32" and a.config else None
+    if early and early[1].get("images"):
+        import importlib
+        for module in ("numpy", "PIL.Image"):
+            try:
+                importlib.import_module(module)
+            except Exception:  # noqa: BLE001 - optional, keep the image handler's fallbacks
+                pass
     if a.owner_fd is not None:
         try:
             owner_guard.start(a.owner_fd, grace=(a.shutdown_timeout or 0) + 40)
@@ -11364,8 +11379,7 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
             ap.error(str(exc))
     if a.shutdown_timeout is not None and not 0 <= a.shutdown_timeout <= 300:
         ap.error("--shutdown-timeout must be in 0..300 seconds")
-    config_bytes = Path(a.config).read_bytes() if a.config else b""
-    cfg = parse_config_text(config_bytes.decode("utf-8-sig"), a.config) if a.config else {}   # Notepad adds a BOM
+    config_bytes, cfg = early if early is not None else read_run_config()
     if a.config and qwen4_kind.needs_move_before_start(cfg):        # 0.2.34: a Qwen4 tier saved for strata-q4-lite (no package holds it) is moved to the main engine here, once, and started from the rewritten config
         qwen4_kind.move_before_start(a.config, cfg)
         config_bytes = Path(a.config).read_bytes()
