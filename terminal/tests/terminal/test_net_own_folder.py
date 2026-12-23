@@ -5,6 +5,7 @@ to Strata's own marks/ folder, never beside the files."""
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -36,6 +37,22 @@ class Base(unittest.TestCase):
         for n in IQ3XXS:
             (folder / n).write_bytes(gguf_bytes(["IQ3_XXS"]))
         return folder
+
+
+class InstalledFolder(Base):
+    @unittest.skipUnless(os.name == "posix", "a models mount at the filesystem root")
+    def test_a_models_mount_does_not_send_setup_to_an_unwritable_root(self):
+        cat = catalog(HW_12)
+        cat.root.mkdir(parents=True, exist_ok=True)
+        tag = cat.tag_of("nemochonk", "Compact")
+        config = cat.root / f"strata-{tag}.json"
+        config.write_text(json.dumps({"arch": "nemochonk", "args": ["--model", "/models/nemochonk/Compact.strata"]}), encoding="utf-8")
+        runner = Runner(S.LaunchSettings(family="nemochonk", model="Compact"), catalog=cat)
+        with mock.patch.object(cat, "data_dir_choice", return_value=(self.base, "settings")):
+            with mock.patch("os.access", return_value=False):
+                self.assertEqual(runner.existing_data_dir(), self.base)
+            with mock.patch("os.access", return_value=True):
+                self.assertEqual(runner.existing_data_dir(), Path("/"))
 
 
 class HuggingFaceCache(Base):

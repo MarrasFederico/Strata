@@ -2279,7 +2279,9 @@ class Runner:
                     from strata_control import discovery
                     found = discovery.footprint(read_config(path), path).data_dir
                     if found is not None:
-                        return found
+                        # A /models mount can make the inferred data folder /, where a container user cannot write.
+                        if os.name != "posix" or found != Path("/") or os.access(found, os.W_OK | os.X_OK):
+                            return found
             found, source = self.catalog.data_dir_choice()
             return found if source != "default" else None
         except Exception:                                    # noqa: BLE001
