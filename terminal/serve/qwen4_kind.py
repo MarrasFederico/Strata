@@ -445,7 +445,7 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce: 
             args += qwen4_family.mtp_engine_args(mtp, cfg.get(qwen4_family.MTP_MODE_KEY) or "auto", gguf=gguf, spec_k=spec_k if isinstance(spec_k, int) and not isinstance(spec_k, bool) else None, metal=metal,
                                                  mac_gguf=bool(gguf) and be == "metal", sycl=bool(gguf) and be == "sycl", main=main_conv,
                                                  min_p=min_p if isinstance(min_p, (int, float)) and not isinstance(min_p, bool) else None, mtp_q4=mtp_q4 if isinstance(mtp_q4, str) else None,
-                                                 main_deep=qwen4_family.main_spec_deep_backend(be, archs=engine_card_archs(cfg) if be == "hip" else None) if main_conv else None)
+                                                 main_deep=qwen4_family.main_spec_deep_backend(be, exe=exe, archs=engine_card_archs(cfg) if be == "hip" else None) if main_conv else None)
             # Generic drafting can be off while the Qwen4 GGUF sidecar is on (#8700).
             if gguf and "--batch-mtp" not in args:
                 from strata_control import user_args

@@ -40,6 +40,19 @@ def declares(*words):
 
 
 class SavedConfigKeepsItsRoute(unittest.TestCase):
+    def test_main_mtp_uses_the_package_of_the_running_engine(self):
+        old = SimpleNamespace(exe=Path("/eng/old/strata"), version="0.1.79", raw={"features": ["strata_on_main"]})
+        new = SimpleNamespace(exe=Path("/eng/new/strata"), version="0.1.89", raw={"features": {"strata_on_main": 1, "strata_spec_long_ctx": 1}})
+        cfg = {**MAIN_CFG, F.MTP_CONFIG_KEY: COMP + "/main/compact/mtp/rt", F.MTP_MODE_KEY: "on"}
+        with mock.patch("strata_control.shape_engine.installed", return_value=[old, new]), \
+             mock.patch.object(K, "probe", return_value={"mtp": "1"}), mock.patch.object(F, "mtp_files_missing", return_value=None):
+            pinned = K.extra_args(cfg, list(cfg["args"]), exe=str(old.exe), announce=False)
+            latest = K.extra_args(cfg, list(cfg["args"]), exe=str(new.exe), announce=False)
+        self.assertNotIn("--spec-long-ctx", pinned)
+        self.assertEqual(pinned[pinned.index("--spec") + 1], "2")
+        self.assertEqual(latest[latest.index("--spec") + 1], "3")
+        self.assertEqual(latest[latest.index("--spec-long-ctx") + 1], "3072")
+
     def test_the_helper_reads_the_route_of_the_saved_config(self):
         with mock.patch.dict("os.environ", {}, clear=False):
             import os

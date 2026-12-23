@@ -685,11 +685,25 @@ def planned_features(components=None, backend=None) -> set:
         return set(PLANNED_FEATURES_BY_BACKEND.get(str(backend or "").lower(), PLANNED_ENGINE_FEATURES))
 
 
-def engine_declares_for(flag: str, components=None, backend=None) -> bool:
+def _item_declares(item, flag: str) -> bool:
+    features = (getattr(item, "raw", None) or {}).get("features")
+    if isinstance(features, dict):
+        return str(features.get(flag)) not in ("", "0", "None", "False", "false")
+    return flag in [str(x) for x in features or []]
+
+
+def engine_declares_for(flag: str, components=None, backend=None, *, exe=None) -> bool:
     """engine_declares for a decision about ONE backend: the installed engine's manifest when there is one, else what the engine this PC is about to install declares on that backend (planned_features)."""
     try:
         from strata_control import shape_engine
-        if shape_engine.installed(SHAPE, components):
+        have = shape_engine.installed(SHAPE, components)
+        if have:
+            if exe:
+                # A rollback can start an older package while a newer one is installed. Sibling programs share its manifest.
+                folder = Path(exe).parent
+                for item in have:
+                    if item.exe.parent == folder:
+                        return _item_declares(item, flag)
             return engine_declares(flag, components)
         return flag in planned_features(components, backend)
     except Exception:                                        # noqa: BLE001
@@ -705,10 +719,7 @@ def engine_declares(flag: str, components=None) -> bool:
         have = shape_engine.installed(SHAPE, components)
         if not have:
             return flag in planned_features(components)
-        features = (getattr(have[-1], "raw", None) or {}).get("features")
-        if isinstance(features, dict):
-            return str(features.get(flag)) not in ("", "0", "None", "False", "false")
-        return flag in [str(x) for x in features or []]
+        return _item_declares(have[-1], flag)
     except Exception:                                        # noqa: BLE001
         return False
 
@@ -3478,7 +3489,7 @@ METAL_MTP_SOURCE_FILE = "mtp-source.txt"                  # beside the converted
 SYCL_GGUF_MTP_ARGS = ("--mtp-q4", "proj", "--mtp-hnorm", "stream")
 
 
-def main_spec_deep_backend(backend, components=None, archs=None) -> str | None:
+def main_spec_deep_backend(backend, components=None, archs=None, *, exe=None) -> str | None:
     """The backend name for mtp_engine_args(main_deep=...) when the main route's MTP depth follows the context (MAIN_SPEC_DEEP and an engine that declares strata_spec_long_ctx), else None.
     hip: "hip-wmma" (--spec 4) when every HIP card the engine runs on (``archs``: serve.qwen4_kind.engine_card_archs, the card of the start; else the ones this PC shows) is a
     gfx11 / gfx12 part, else "hip" (--spec 3).  Integrated chips (engine_component.HIP_IGPU_ARCHS) are left out while a card with memory of its own is there, as the
@@ -3496,7 +3507,7 @@ def main_spec_deep_backend(backend, components=None, archs=None) -> str | None:
         return "hip-wmma" if found and all(HIP_WMMA_ARCH.match(a) for a in found) else "hip"
     if MAIN_SPEC_DEEP[be][1] is None:              # no context cutoff: plain --spec K, which every main engine takes
         return be
-    return be if engine_declares_for(ENGINE_CAPABILITY_FLAGS["spec_long_ctx"], components, be) else None
+    return be if engine_declares_for(ENGINE_CAPABILITY_FLAGS["spec_long_ctx"], components, be, exe=exe) else None
 
 
 def mtp_engine_args(mtp: str | os.PathLike | None, mode: str | None = "auto", gguf: bool = False, spec_k=None, metal: bool = False, mac_gguf: bool = False, sycl: bool = False, main: bool = False, main_deep: str | None = None, min_p=None, mtp_q4=None) -> list[str]:

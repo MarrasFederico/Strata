@@ -317,7 +317,7 @@ class EngineFlags(unittest.TestCase):
         self.assertEqual(F.mtp_engine_args("/m/rt", "auto", main=True, main_deep="hip"), ["--mtp", "/m/rt", "--spec", "3"])                 # AMD-ONE: --spec 3 at every context
         self.assertEqual(F.mtp_engine_args("/m/rt", "auto", main=True, main_deep="hip", spec_k=2), ["--mtp", "/m/rt", "--spec", "2"])       # a K of the config's own wins
         word = F.ENGINE_CAPABILITY_FLAGS["spec_long_ctx"]
-        with mock.patch.object(F, "engine_declares_for", side_effect=lambda w, c=None, b=None: w == word):
+        with mock.patch.object(F, "engine_declares_for", side_effect=lambda w, c=None, b=None, **kw: w == word):
             self.assertEqual(F.main_spec_deep_backend("cuda"), "cuda")
             self.assertEqual(F.main_spec_deep_backend("hip", archs=[]), "hip")
             self.assertIsNone(F.main_spec_deep_backend("sycl"))
