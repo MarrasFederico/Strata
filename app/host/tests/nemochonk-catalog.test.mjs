@@ -97,7 +97,9 @@ test('the Models page, the version list and the setup screen are wired to it', (
   const models = src('src/components/NativeModels.tsx');
   assert.match(models, /nemoNotOffered = isNemoSelected \? nemochonkNotOfferedNote\(selectedSize\) : null/);
   assert.match(models, /\|\| !!nemoNotOffered \|\| lingNoEngine \|\| q4NoEngine\} onClick=\{\(\) => void load\(\)\}/, 'the Load button is off');
-  assert.match(models, /nemoNotOffered \? <p className="small muted native-vision-note" role="status">/, 'the note is on the page');
+  // Metal builds have no picture controls. Keep the refusal beside the disabled load button.
+  const actions = models.slice(models.indexOf('<EngineWarning '), models.indexOf('<div className="native-model-actions">'));
+  assert.match(actions, /nemoNotOffered \? <p className="small muted native-vision-note" role="status">/, 'the note is on the page');
   assert.match(src('src/components/VersionPicker.tsx'), /v\.sourceFamily === 'nemochonk' \? <span className="version-tag" title=\{v\.offered_note \? tr\(v\.offered_note\) : undefined\}>\{tr\("Not available here yet"\)\}/);
   assert.match(src('src/components/GuidedSetup.tsx'), /withoutUnofferedNemochonk\(nativeCatalogModels\(native\?\.catalog\?\.families \?\? \[\]\)\)/);
   assert.match(src('server/engine-version.mjs'), /size\?\.nemochonk && \(size\.offered === false \|\| size\.nemochonk\.shipped === false\)/);
