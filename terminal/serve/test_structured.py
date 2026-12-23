@@ -42,6 +42,22 @@ EXEC = [{"type": "function", "function": {"name": "exec_command", "description":
          "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}, "required": ["cmd"]}}}]
 
 
+class OptionalSchema(unittest.TestCase):
+    def test_missing_validator_warns_once_without_suggesting_pip(self):
+        with mock.patch.object(structured, "_jsonschema", None), mock.patch.dict("sys.modules", {"jsonschema": None}), \
+                mock.patch.object(structured, "print", create=True) as warning:
+            for _ in range(2):
+                _, validator = structured.prepare_format(FORMAT, [], inject_prompt=False)
+                self.assertEqual(structured.validated_json("{}", validator, "stop"), "{}")
+                with self.assertRaises(structured.StructuredOutputError):
+                    structured.validated_json("[]", validator, "stop")
+        warning.assert_called_once()
+        message = warning.call_args.args[0]
+        self.assertIn("one JSON object", message)
+        self.assertIn("jsonschema", message)
+        self.assertNotIn("pip install", message)
+
+
 class Structured(unittest.TestCase):
     def request(self, path, body=None, headers=None):
         req = urllib.request.Request(self.base + path, data=json.dumps(body).encode() if body is not None else None,

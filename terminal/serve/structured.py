@@ -87,8 +87,9 @@ def jsonschema_modules():
                 _jsonschema = (validators, SchemaError, Registry, NoSuchResource)
             except ImportError:
                 _jsonschema = False
-                print('[strata] response_format json_schema: the Python package jsonschema is not installed, so '
-                      'answers are only checked to be one JSON object (python -m pip install "jsonschema>=4.23,<5")',
+                print('[strata] response_format json_schema: jsonschema is unavailable. '
+                      'Answers are only checked to be one JSON object. For full schema checks, '
+                      'restart the server in a Python environment with jsonschema>=4.23,<5.',
                       flush=True)
         return _jsonschema or None
 
