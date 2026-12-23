@@ -380,7 +380,7 @@ def settings_from_args(a: argparse.Namespace, catalog=None) -> tuple[S.LaunchSet
         s.custom_label = custom.clean_label(a.custom_label) or None
         if not s.custom_label:
             raise ValueError("--custom-label needs a name to list your build under.")
-    elif a.family and (s.model or a.family in ("hy4-flash", "inkling-2-mini", "nemochonk", "glimmer", "deepseek41")):         # auto-recommend build when only --family is passed
+    elif a.family and (s.model or a.family in ("hy4-flash", "inkling-2-mini", "ling-3.2-air", "nemochonk", "glimmer", "deepseek41")):         # auto-recommend build when only --family is passed
         s.family = a.family
         if S.is_hy4_gguf(s) and not s.model:
             s.model = "Q4_K_M"
@@ -574,6 +574,9 @@ def apply_defaults(s: S.LaunchSettings, catalog) -> tuple[S.LaunchSettings, list
             raise ValueError("The Inkling model list is not available in this Terminal. Run it from the full Terminal install.")
         vram, ram, unified, igpu, arch = setup.inkling_pc(cards[0] if cards else None, comp.ram_gb or 0)
         s.model = inkling_fit.recommend(vram, ram, unified, s.context, s.vision not in ("off", "no"), igpu=igpu, arch=arch)["build"]
+    if s.family == "ling-3.2-air" and not s.model and not s.model_path:
+        from strata_control import ling32_family
+        s.model = ling32_family.BUILD
     if s.family == "nemochonk" and not s.model and not s.model_path:
         from strata_control import nemochonk_fit
         cards = comp.usable_gpus

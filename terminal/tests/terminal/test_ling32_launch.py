@@ -368,6 +368,14 @@ class Flags(unittest.TestCase):
         C.add_parsers(ap.add_subparsers(dest="cmd"))
         return ap.parse_args(["launch", *argv])
 
+    def test_launch_with_only_the_family_uses_the_ling_build(self):
+        from tests.terminal.launch_support import HW_24, Home, catalog
+        with Home():
+            cat = catalog(HW_24)
+            s, _ = C.settings_from_args(self.parse("--family", "ling-3.2-air", "--plan"), cat)
+            s, _ = C.apply_defaults(s, cat)
+            self.assertEqual((s.family, s.model), (ling32_family.FAMILY, ling32_family.BUILD))
+
     def test_the_flags_parse(self):
         a = self.parse("--family", "ling-3.2-air", "--thinking", "on", "--tier", "c", "--vram-budget-gib", "12", "--ram-budget-gib", "24.5", "--turbo-ssd", "--cpu-coexec", "4")
         self.assertEqual((a.thinking, a.tier, a.vram_budget_gib, a.ram_budget_gib, a.turbo_ssd, a.cpu_coexec), ("on", "C", 12.0, 24.5, True, 4))
