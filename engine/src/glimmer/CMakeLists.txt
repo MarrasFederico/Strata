@@ -429,6 +429,9 @@ elseif(WIN32 AND STRATA_ENABLE_HIP AND EXISTS "${_glimmer_engine_root}/cmake/str
   target_link_options(strata-glimmer PRIVATE
     "LINKER:/MANIFEST:EMBED"
     "LINKER:/MANIFESTINPUT:${_glimmer_engine_root}/cmake/strata-utf8.manifest")
+elseif(_glimmer_standalone AND MSVC AND NOT STRATA_ENABLE_HIP)
+  # Standalone CUDA packages do not inherit strata_utf8_manifest from engine/CMakeLists.txt.
+  target_sources(strata-glimmer PRIVATE "${_glimmer_engine_root}/cmake/strata-utf8.manifest")
 endif()
 if(_glimmer_standalone)
   if(STRATA_ENABLE_HIP)
