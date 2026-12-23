@@ -563,6 +563,18 @@ def _experts(info: dict) -> tuple[int | None, int | None]:
         return None, None
 
 
+def drafting_info(info: dict, log_text: str) -> dict[str, str]:
+    """NCX reports the loaded DMTP-5 in INFO and the speculative decode decision separately on stderr."""
+    if not str(info.get("engine", "")).startswith("ncx-serve-") or str(info.get("mtp")) != "1":
+        return {}
+    mode = re.search(r"^\[ncx\] serve: speculative decode (on|off)\b", log_text, re.MULTILINE)
+    if not mode:
+        return {"drafting_note": "DMTP-5 loaded. Speculative decoding status unavailable in the startup log."}
+    if mode.group(1) == "off":
+        return {"drafting": "off", "drafting_note": "DMTP-5 loaded, but the engine turned speculative decoding off."}
+    return {"drafting": "mtp", "drafting_note": "DMTP-5 loaded. Speculative decoding is on for greedy requests (temperature 0)."}
+
+
 def stats_view(info: dict | None, last: dict | None, stat: dict | None, totals: dict | None = None, args=None) -> dict:
     """The facts for `/metrics` and `/v1/status`: what the engine said at its start (INFO) and what its last request measured (DONE).  Empty-safe."""
     info, last, stat, totals = info or {}, last or {}, stat or {}, totals or {}

@@ -54,6 +54,24 @@ class Info(unittest.TestCase):
         self.assertFalse(view["drafting"]["on"])
         self.assertEqual(view["last_request"]["expert_hit_rate"], round(8123 / 9456, 3))
 
+    def test_dmtp5_loaded_and_speculation_enabled_are_separate(self):
+        info = self.info(NCX_INFO.replace("mtp=0", "mtp=1"))
+        for state, pct, expected in (("on", 9, "mtp"), ("off", 53, "off")):
+            log = f"[ncx] serve: speculative decode {state} (experts in VRAM {pct}%)\n"
+            got = nemochonk_kind.drafting_info(info, log)
+            self.assertEqual(got["drafting"], expected)
+            self.assertIn("DMTP-5", got["drafting_note"])
+            self.assertIn("temperature" if state == "on" else "off", got["drafting_note"])
+        self.assertEqual(nemochonk_kind.drafting_info(self.info(NCX_INFO), "[ncx] serve: speculative decode on (experts in VRAM 53%)"), {})
+
+    def test_no_ncx_start_line_does_not_infer_a_mode(self):
+        info = {"engine": "ncx-serve-0", "mtp": 1}
+        got = nemochonk_kind.drafting_info(info, "unrelated text")
+        self.assertNotIn("drafting", got)
+        self.assertIn("DMTP-5", got["drafting_note"])
+        self.assertNotIn("unrelated", got["drafting_note"])
+        self.assertEqual(nemochonk_kind.drafting_info({"engine": "strata-nemochonk-serve-0", "mtp": 1}, ""), {})
+
     def test_images_one_is_read_as_pictures_on(self):
         self.assertTrue(nemochonk_kind.stats_view(self.info(NCX_INFO.replace("images=0", "images=1")), None, None)["images"])
 
