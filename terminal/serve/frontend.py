@@ -2276,6 +2276,12 @@ def is_string_array(prop):
     return isinstance(items, dict) and _declares(declared_type(items), "string")
 
 
+def _can_flatten_string_items(value, prop):
+    """#11031: objects allowed alongside strings carry fields the client needs."""
+    return (isinstance(value, list) and any(not isinstance(x, str) for x in value)
+            and is_string_array(prop) and not _declares(declared_type(prop["items"]), "object"))
+
+
 def borrowed_parameter(written, props, required):
     """#6285: the declared parameter a `<parameter=WRITTEN>` opener means when the model wrote its name without the
     plural `s`: only when the tool declares exactly one required parameter, that parameter is an array of strings, and
@@ -2367,7 +2373,7 @@ def repair_arguments(args, schema=None, notes=None):
                 cand[name] = [v] if isinstance(v, str) else v    # borrowed_parameter: the text is the one-string array
             if cand is not None:
                 for k, v in list(cand.items()):
-                    if isinstance(v, list) and v and any(not isinstance(x, str) for x in v) and is_string_array(props.get(k)):
+                    if _can_flatten_string_items(v, props.get(k)):
                         flat = string_items(v, k)
                         if flat is None:
                             cand = None
@@ -2381,7 +2387,7 @@ def repair_arguments(args, schema=None, notes=None):
             # the envelope carries the declared array's content itself: its text is the array's one string, its list
             # is the array (its objects read as the strings they carry); otherwise it stays as written
             v = [inner] if isinstance(inner, str) else inner
-            if not all(isinstance(x, str) for x in v):
+            if _can_flatten_string_items(v, props.get(required[0])):
                 flat = string_items(v, required[0])
                 v = flat if flat is not None else None
             if v is not None:
@@ -2405,7 +2411,7 @@ def repair_arguments(args, schema=None, notes=None):
         notes.append("a parameter named without its plural `s` was read as the declared one")
     flattened = 0
     for k, v in out.items():
-        if isinstance(v, list) and v and any(not isinstance(x, str) for x in v) and is_string_array(props.get(k)):
+        if _can_flatten_string_items(v, props.get(k)):
             flat = string_items(v, k)
             if flat is not None:
                 out[k] = flat

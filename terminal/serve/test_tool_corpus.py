@@ -301,6 +301,18 @@ add("6285-ambiguous-object-kept", '<tool_call><function=search><parameter=querie
     tools=[SEARCH_QUERIES], source="#6285: two strings and no singular field leave the reading open")
 
 
+# #11031: borrowing the name or unwrapping the envelope must not discard declared objects.
+for form, items in (("anyOf", {"anyOf": [S, O]}), ("oneOf", {"oneOf": [S, O]}), ("type", {"type": ["string", "object"]})):
+    manage = tool("manage_connections", connections={"type": "array", "items": items})
+    manage["parameters"]["required"] = ["connections"]
+    mixed = ["plain", {"name": "x", "mcp": True}]
+    for shape, params in (("direct", {"connections": mixed}), ("list", {"arguments": mixed}),
+                          ("singular", {"arguments": {"connection": mixed}})):
+        add(f"11031-{form}-{shape}", qwen("manage_connections", **{k: json.dumps(v) for k, v in params.items()}),
+            [("manage_connections", {"connections": mixed})], tools=[manage], notes=0 if shape == "direct" else 1,
+            source="#11031: string/object unions preserve every field of object items")
+
+
 def run(spec, pieces, stream_tools):
     cls = OutputParser
     p = cls(thinking=spec["thinking"], tools=spec["tools"], stream_tools=stream_tools, recover=spec["recover"],
