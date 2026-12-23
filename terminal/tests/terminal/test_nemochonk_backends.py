@@ -73,6 +73,20 @@ class Switch(unittest.TestCase):
         self.assertFalse(F.backend_shipped("sycl", "linux", "x86_64", {F.BACKENDS_ENV: "cuda,hip"}))
         self.assertTrue(F.backend_shipped("hip", "linux", "aarch64", {F.BACKENDS_ENV: "cuda, hip"}))
 
+    def test_older_or_unknown_macos_words(self):
+        with mock.patch.object(F, "platform_key", return_value="macos-arm64"):
+            for major, expected in ((15, "macOS 15"), (26, "macOS 26"), (0, "unknown")):
+                with mock.patch.object(F, "macos_major", return_value=major):
+                    w = F.not_shipped_words("metal")
+                    self.assertIn(f"macOS {F.METAL_MIN_MACOS}", w)
+                    self.assertIn(expected, w)
+                    self.assertNotIn("has no engine", w)
+                    self.assertNotIn("later version", w)
+                    self.assertEqual(F.not_offered_words("metal", None, None, None, {}), w)
+            with mock.patch.object(F, "macos_major", return_value=F.METAL_MIN_MACOS):
+                self.assertIsNone(F.not_offered_words("metal", env={}))
+                self.assertEqual(F.not_offered_words("metal", mock.Mock(shape_engines=()), env={}), F.NO_FEED_ROW_WORDS)
+
     def test_the_words(self):
         w = F.not_shipped_words("hip", "linux", "aarch64")
         self.assertIn("an AMD card", w)

@@ -276,8 +276,15 @@ SYCL_LATER_WORDS = "Coming in a later version."
 def not_shipped_words(backend: str | None, platform: str | None = None, machine: str | None = None) -> str:
     if str(backend or "").lower() == "sycl":
         return SYCL_LATER_WORDS
+    b = str(backend or "cuda").strip().lower()
+    row = platform_key(platform, machine)
+    if b == "metal" and platform is None and row == "macos-arm64":
+        major = macos_major()
+        if major < METAL_MIN_MACOS:
+            detected = f"Detected macOS {major}." if major > 0 else "The installed macOS version is unknown."
+            return f"This release of NemoChonk-Nano-95B-A7B requires macOS {METAL_MIN_MACOS} or later on Apple Silicon. {detected}"
     names = {"cuda": "an NVIDIA card", "hip": "an AMD card", "sycl": "an Intel Arc card", "metal": "a Mac"}
-    return NOT_SHIPPED_WORDS.format(backend=names.get(str(backend or "cuda"), str(backend)), platform=platform_key(platform, machine))
+    return NOT_SHIPPED_WORDS.format(backend=names.get(str(backend or "cuda"), str(backend)), platform=row)
 #: DMTP-5 drafting (the 1.00 GiB DMTP5 shard) is OFF by default: the release decision of 2026-12-18 21:15 (coordinator): drafting is net slower on every measured device (RTX PRO 6000 131.6 -> 109.6 tok/s,
 #: RTX 3060 27.1 -> 14.0).  So the shard is not downloaded, not counted in the memory plan and no `--mtp` flag is written, until the person opts in (`--mtp on`, the launcher / app setting); then setup fetches the
 #: shard and ncx gets `--dmtp5 FILE` (nemochonk_fit.PACK_ENGINE_FLAGS; a community GGUF takes the PR engine's `--mtp 1 --mtp-dir FILE`).  Since 0.2.35.1 the rule below (default_dmtp5: the drafting cards, draft_arch) turns it on where it helps.
