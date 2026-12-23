@@ -14,5 +14,7 @@
  "vp14": "Ocupa aproximadamente",
  "vp15": "Nada. Cabe en la memoria.",
  "vp16": "Leyendo del SSD ahora: {0}",
- "vp17": "Esta versión ocuparía aproximadamente {0} de memoria gráfica y {1} de RAM."
+ "vp17": "Esta versión ocuparía aproximadamente {0} de memoria gráfica y {1} de RAM.",
+ "vp18": "Modelo + PLE · {0}",
+ "vp19": "El total incluye el archivo PLE en disco. La parte que queda en la RAM depende de cómo se cargue el modelo."
 }

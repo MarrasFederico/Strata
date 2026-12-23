@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { tr } from '../lib/i18n';
+import { QWEN4_FAMILY, isQwen4GgufBuild } from '../lib/qwen4';
 import { Icon } from './ui';
 import { FloatingMenu } from './FloatingMenu';
 import { cx } from '../lib/format';
@@ -115,7 +116,8 @@ export function VersionPicker({ versions, selectedId, hardware, onSelect, onOwnG
   const foldedOpen = moreOpen || !top.length || more.some(v => v.id === selectedId);
 
   const need = (v: CatalogVersion, technical: boolean) => {
-    const size = typeof v.fit_gb === 'number' && Number.isFinite(v.fit_gb) ? v.fit_gb : fitOn(v, hardware, true, cache).memoryGb;       // the files without the lookup table: the figure the label uses
+    const size = typeof v.fit_gb === 'number' && Number.isFinite(v.fit_gb) ? v.fit_gb : fitOn(v, hardware, true, cache).memoryGb;
+    if (v.sourceFamily === QWEN4_FAMILY && !v.custom && isQwen4GgufBuild(v.model)) return tr("Model + PLE · {0}", [gb(size)]);
     if (technical) return tr("{0} RAM + VRAM", [gb(size)]);
     return tr("Needs {0} of memory", [whole(size)]);
   };
