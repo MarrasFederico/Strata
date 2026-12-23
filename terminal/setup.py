@@ -9592,17 +9592,38 @@ def update_install(have: list, a) -> int:
                  f"or `strata models reset {cfg_path.stem[len('strata-'):]}` to start it from the current defaults")
         else:
             ok(f"{cfg.get('model_name', cfg_path.stem)}: up to date")
-    ver = config_engine_version(json.loads(have[0].read_text(encoding="utf-8-sig")))
+    # Re-read after refresh. The most recent profile can hide an older CUDA 12 engine (#11218).
+    versions = {}
+    outdated = []
+    for cfg_path in have:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+        exe = str(cfg["exe"])
+        if engine_component.is_reference(exe):            # managed by Control, not a local engine path
+            versions[exe] = ()
+            continue
+        key = exe
+        if cfg.get("backend") == "sycl" or Path(exe).name == "strata-sycl.sh":
+            key = (exe, (cfg.get("env") or {}).get("STRATA_SYCL_BIN"))   # one launcher, different binaries
+        elif Path(exe).name != EXE:                      # do not probe unrelated launchers as engine binaries
+            versions[exe] = ()
+            continue
+        if key not in versions:
+            versions[key] = config_engine_version(cfg)
+        ver = versions[key]
+        if any(ver) and ver < MIN_ENGINE:
+            outdated.append((cfg_path.name, ver))
     say()
     start = "START-HERE.bat" if WIN else "./setup.sh"
-    if any(ver) and tuple(ver) < MIN_ENGINE:             # #3653: the engine step failed above; "updated" would be untrue
-        warn(f"Strata's files are updated, but the engine was NOT: it is still {'.'.join(map(str, ver))} and this Strata wants "
-             f"{'.'.join(map(str, MIN_ENGINE))} or newer. The model still starts with the old engine.")
+    if outdated:                                        # #3653: the engine step failed above; "updated" would be untrue
+        for name, ver in outdated:
+            warn(f"{name}: Strata's files are updated, but the engine was NOT: it is still {'.'.join(map(str, ver))} and this Strata wants "
+                 f"{'.'.join(map(str, MIN_ENGINE))} or newer. The model still starts with the old engine.")
         say(f"  Next step: check the internet connection (and that the model window is closed), then run {'START-HERE.bat --update' if WIN else './setup.sh --update'} again; "
             "the line above this one says why the engine was not fetched.")
         return 0
     for live_port in live_local_servers(have):
         warn(f"A Strata server is still running on 127.0.0.1:{live_port} using the previous version — restart it to apply this update.")
+    ver = next(iter(versions.values())) if len(set(versions.values())) == 1 else ()
     ok("Strata is updated" + (f" (engine {'.'.join(map(str, ver))})" if any(ver) else "") +
        f". Start the model with {start} when you want it.")
     return 0

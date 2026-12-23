@@ -66,6 +66,43 @@ class Update(unittest.TestCase):
                 rc, pip, eng, dv, start, call, out = self.run_update([p])
             self.assertIn("Strata is updated (engine 0.1.49.2)", out)
 
+    def test_update_checks_each_local_engine_even_after_a_component(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            component = self.config(root, exe="component:strata-q4-lite")
+            local = []
+            for folder, version in (("engine", "0.1.70"), ("engine-cuda12", "0.1.44")):
+                eng = root / folder
+                eng.mkdir()
+                (eng / "BUILD.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+                cfg = root / f"strata-{folder}.json"
+                cfg.write_text(json.dumps({"exe": str(eng / setup.EXE), "args": [], "state_epoch": setup.state_epoch.CURRENT}), encoding="utf-8")
+                local.append(cfg)
+            for profiles in (local, local[::-1], [component, *local]):
+                with self.subTest(first=profiles[0].name):
+                    out = self.run_update(profiles)[-1]
+                    self.assertIn("the engine was NOT", out)
+                    self.assertIn("strata-engine-cuda12.json", out)
+                    self.assertIn("0.1.44", out)
+                    self.assertNotIn("Strata is updated", out)
+            (root / "engine-cuda12" / "BUILD.json").write_text('{"version":"0.1.60"}', encoding="utf-8")
+            out = self.run_update(local)[-1]
+            self.assertIn("Strata is updated", out)
+            self.assertNotIn("Strata is updated (engine", out)
+
+    def test_shared_local_engine_is_checked_once_and_component_is_not_a_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            p = self.config(root)
+            other = root / "strata-second.json"
+            other.write_bytes(p.read_bytes())
+            shape = root / "strata-shape.json"
+            shape.write_text(json.dumps({"exe": "component:strata-q4-lite", "args": [], "state_epoch": setup.state_epoch.CURRENT}), encoding="utf-8")
+            with mock.patch.object(setup, "engine_version", return_value=(0, 1, 70)) as read:
+                out = self.run_update([p, other, shape])[-1]
+            read.assert_called_once_with(root / "engine" / setup.EXE)
+            self.assertNotIn("Strata is updated (engine", out)
+
     def test_build_compiles_the_installed_engine_again(self):
         """#5214: --update --build used to skip the engine step; it now asks for the compile (rebuild=True)."""
         with tempfile.TemporaryDirectory() as d:
