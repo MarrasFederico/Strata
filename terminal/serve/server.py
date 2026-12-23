@@ -3932,14 +3932,24 @@ class Vision:
             self.spawn, self.fallback, self.on_cpu = self.gpu_spawn, self.cpu_spawn, False
             self.cpu_note = None
 
+    def _cached_file(self, key: str) -> bool:
+        """Under the cache lock, drop an embedding a temp cleaner removed without deleting its folder."""
+        entry = self.cache.get(key)
+        if entry is None:
+            return False
+        if entry[0].is_file():
+            return True
+        del self.cache[key]
+        return False
+
     def all_cached(self, sources: list, *, strict: bool = False) -> bool:
         """Every picture of `sources` was encoded already (a conversation sends its pictures with each turn): no reader has to run.
         `strict` checks every picture and reports an unreadable one instead of treating it as uncached, so an elastic reader is not started for it."""
         try:
             with self.lock:
                 self._ensure_dir()
-                hits = (hashlib.sha256(self.normalize(src if isinstance(src, bytes) else self.load(src))).hexdigest()[:32] in self.cache
-                        for src in sources)
+                images = (self.normalize(src if isinstance(src, bytes) else self.load(src)) for src in sources)
+                hits = (self._cached_file(hashlib.sha256(image).hexdigest()[:32]) for image in images)
                 return all(list(hits)) if strict else all(hits)
         except (ValueError, OSError):
             if strict:
@@ -4166,7 +4176,7 @@ class Vision:
             if self._ensure_dir() and self.alive():
                 self.restart()              # #5755: that reader's cwd is the removed folder, so the file written below is
                                             # invisible to it and every picture would fail until the server is restarted
-            if key in self.cache:
+            if self._cached_file(key):
                 self.cache[key] = self.cache.pop(key)                  # most recently used last
                 return self.cache[key]
             if self.proc is None or self.proc.stdin is None:           # an elastic encoder not started yet, or one that was unloaded

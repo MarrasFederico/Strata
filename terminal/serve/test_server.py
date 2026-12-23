@@ -7768,6 +7768,41 @@ class VisionCacheEviction(unittest.TestCase):
         v.normalize = staticmethod(lambda data: data)
         return v
 
+    def test_missing_embedding_is_a_cache_miss_without_discarding_other_pictures(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = self.make(Path(t))
+            first, second = v.encode(b"first"), v.encode(b"second")
+            v.proc = None
+            self.assertTrue(v.all_cached([b"first", b"second"]))
+            first[0].unlink()
+            self.assertFalse(v.all_cached([b"first", b"second"]))
+            self.assertTrue(v.all_cached([b"second"]))
+            self.assertEqual(v.encode(b"second"), second)
+
+    def test_encode_rechecks_the_file_after_preflight(self):
+        with tempfile.TemporaryDirectory() as t:
+            v = self.make(Path(t))
+            path, tokens = v.encode(b"first")
+            self.assertTrue(v.all_cached([b"first"]))
+            path.unlink()
+            self.assertEqual(v.encode(b"first"), (path, tokens))
+            self.assertTrue(path.is_file())
+            self.assertEqual(len(v.cache), 1)
+
+    def test_missing_embedding_preserves_strict_validation_of_later_pictures(self):
+        for strict in (False, True):
+            with self.subTest(strict=strict), tempfile.TemporaryDirectory() as t:
+                v = self.make(Path(t))
+                v.encode(b"first")[0].unlink()
+                v.load = mock.Mock(side_effect=OSError("unreadable"))
+                if strict:
+                    with self.assertRaisesRegex(OSError, "unreadable"):
+                        v.all_cached([b"first", "missing"], strict=True)
+                    v.load.assert_called_once_with("missing")
+                else:
+                    self.assertFalse(v.all_cached([b"first", "missing"]))
+                    v.load.assert_not_called()
+
     def test_one_request_with_more_than_64_images_keeps_all_its_files(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
