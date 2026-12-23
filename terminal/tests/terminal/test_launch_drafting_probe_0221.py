@@ -103,7 +103,7 @@ class ProbeWiring(unittest.TestCase):
                 mock.patch.object(Runner, "log_marks", lambda self: {}), \
                 mock.patch.object(Runner, "report_drafting", lambda self: None), \
                 mock.patch("strata_control.runtime.status", lambda name: {"state": "stopped"}), \
-                mock.patch("strata_control.runtime.start", lambda name, wait=None: order.append("start") or {"ok": True, "generation_ready": True}):
+                mock.patch("strata_control.runtime.start", lambda name, wait=None, on_status=None: order.append("start") or {"ok": True, "generation_ready": True}):
             r.start()
         self.assertEqual(order, ["probe", "start"])
 

@@ -3771,9 +3771,13 @@ class Runner:
         done = threading.Event()
         box: dict[str, Any] = {}
 
+        def on_status(status: dict) -> None:
+            if status.get("state") == "starting":
+                box["verifying"] = status.get("phase") == "verifying_generation"
+
         def go() -> None:
             try:
-                box["r"] = runtime.start(name, wait=self.start_wait())
+                box["r"] = runtime.start(name, wait=self.start_wait(), on_status=on_status)
             except Exception as e:                           # noqa: BLE001
                 box["e"] = e
             finally:
@@ -3788,7 +3792,10 @@ class Runner:
                 except Exception:                            # noqa: BLE001
                     pass
                 raise Cancelled()
-            self.emit("start", f"Loading the model… {int(time.monotonic() - t0)} s", None)
+            elapsed = int(time.monotonic() - t0)
+            verifying = box.get("verifying", False)
+            action = "Waiting for the first token" if verifying else "Loading the model"
+            self.emit("start", f"{action}… {elapsed} s", elapsed_s=elapsed, verifying=verifying)
         if "e" in box:
             self.end_failed_start()
             raise LaunchError(f"The server could not start: {box['e']}", self.helper_gone_next(box["e"]) or _log_hint(self.config_path, box["e"]), 6)

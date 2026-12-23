@@ -111,6 +111,34 @@ class SetupDownloadWaits(unittest.TestCase):
 
 
 class LaunchShowsTheWait(FlowBase):
+    def test_log_distinguishes_the_first_token_and_a_return_to_loading(self):
+        r = self.runner(family="qwen", model="Q2_0", vision="off", context=32768)
+        buf = io.StringIO()
+        phases = iter(["loading", "loading", "verifying_generation", "verifying_generation", "verifying_generation", "loading"])
+
+        # Run the worker inline and replay one runtime answer per progress tick.
+        def tick(timeout):
+            phase = next(phases, None)
+            if phase is None:
+                return True
+            callback = start.call_args.kwargs.get("on_status")
+            if callback is not None:
+                callback({"state": "starting", "phase": phase})
+            return False
+
+        with mock.patch.object(cmd.sys, "stdout", buf), mock.patch.object(r, "check_port_free"), \
+                mock.patch.object(r, "report_drafting"), mock.patch("strata_control.runtime.status", return_value={"state": "stopped"}), \
+                mock.patch("strata_control.runtime.start", return_value={"ok": True, "generation_ready": True}) as start, \
+                mock.patch("strata_cli.launch.runner.threading") as threads, mock.patch("strata_cli.launch.runner.time") as clock:
+            threads.Thread.side_effect = lambda target, daemon: mock.Mock(start=target)
+            threads.Event.return_value.wait.side_effect = tick
+            clock.monotonic.side_effect = [0, 15, 16, 17, 18, 30, 31]
+            r.emit_cb = cmd._printer()
+            r.start()
+        self.assertEqual([line.strip() for line in buf.getvalue().splitlines() if "…" in line], [
+            "Loading the model… 15 s", "Waiting for the first token… 17 s",
+            "Waiting for the first token… 30 s", "Loading the model… 31 s"])
+
     def run_lines(self, steps, heartbeat=0.3):
         r = self.runner(family="qwen", model="Q2_0", vision="off", context=32768)
         r.HEARTBEAT_S = heartbeat

@@ -787,7 +787,7 @@ def _interrupted_move_notice() -> None:
 
 def _printer(quiet: bool = False):
     """An emit callback that prints readable lines: new text once, progress in steps of 10% when not on a terminal."""
-    state = {"last": None, "pct": -10, "stage": None, "key": None}
+    state = {"last": None, "pct": -10, "stage": None, "key": None, "verifying": False}
     isatty = sys.stdout.isatty()
 
     def emit(ev) -> None:
@@ -803,10 +803,11 @@ def _printer(quiet: bool = False):
             if ev.pct < 100 and ev.pct < state["pct"] + 10 and state["stage"] == ev.stage and key == state["key"]:
                 return
             state["pct"], state["key"] = ev.pct, key
-        if ev.stage == "start" and ev.text.startswith("Loading the model") and state["stage"] == "start" and not isatty:
-            n = int("".join(ch for ch in ev.text.split("…")[-1] if ch.isdigit()) or 0)
-            if n % 15:
-                return                                       # one line every 15 seconds when nobody is watching a live screen
+        if ev.stage == "start" and "verifying" in ev.data and not isatty:
+            # Show the switch between loading and the first token even in a short log.
+            if ev.data["verifying"] == state["verifying"] and ev.data["elapsed_s"] % 15:
+                return
+            state["verifying"] = ev.data["verifying"]
         if ev.stage != state["stage"] or text != state["last"]:
             marker = {"warn": "[!] ", "error": "[X] "}.get(ev.level, "    ")
             _say(f"{marker}{text}")
