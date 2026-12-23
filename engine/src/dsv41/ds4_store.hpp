@@ -220,8 +220,9 @@ public:
     }
     /// Reads the experts of `list` (layer, expert; hottest first) into free slots and returns when they are in (a start that
     /// is already warm: the profile's hottest, so the first tokens find them).  The first `list.size()` fit the arena less
-    /// `leave` slots; returns how many were read.
-    size_t preload(const std::vector<std::pair<int, int>>& list, size_t leave) {
+    /// `leave` slots; returns how many were read. Add each accepted expert's layer-specific blob size (including
+    /// layout gaps, excluding slot padding) to blob_bytes, so a caller can total several batches.
+    size_t preload(const std::vector<std::pair<int, int>>& list, size_t leave, uint64_t* blob_bytes = nullptr) {
         size_t n = 0;
         {
             std::lock_guard<std::mutex> lk(mu_);
@@ -234,6 +235,7 @@ public:
                 const int s = start_fill(layer, e, false);
                 if (s < 0) break;
                 slots_[(size_t) s].prefetch = false;   // (warm, not a guess)
+                if (blob_bytes != nullptr) *blob_bytes += geo_[(size_t) layer].blob;
                 ++n;
             }
         }

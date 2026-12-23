@@ -198,6 +198,16 @@ if(STRATA_BUILD_TESTS AND EXISTS "${_dsv41_tests_dir}/ds4_q10_test.cpp")
   add_test(NAME ds4_q10_test COMMAND ds4_q10_test)
 endif()
 
+if(STRATA_BUILD_TESTS AND EXISTS "${_dsv41_tests_dir}/ds4_preload_test.cpp")
+  add_executable(ds4_preload_test "${_dsv41_tests_dir}/ds4_preload_test.cpp")
+  target_link_libraries(ds4_preload_test PRIVATE strata_dsv41_host)
+  if(MSVC)
+    target_compile_options(ds4_preload_test PRIVATE /utf-8)
+  endif()
+  set_target_properties(ds4_preload_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME ds4_preload_test COMMAND ds4_preload_test)
+endif()
+
 # GPU targets (CUDA or AMD HIP): strata_dsv41_kernels, strata-dsv41, ds4_q10_cuda_test / ds4_q10_hip_test.
 if((STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT STRATA_HIP_GFX906)
   find_package(Threads REQUIRED)

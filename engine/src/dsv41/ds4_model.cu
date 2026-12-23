@@ -7066,21 +7066,23 @@ struct Model::Impl {
                                  ? list.size()
                                  : std::min(list.size(), (size_t) (48e9 / (double) std::max<size_t>(1, L[0].blob)));
         const std::vector<std::pair<int, int>> head(list.begin(), list.begin() + (long) first), tail(list.begin() + (long) first, list.end());
-        const size_t n = store->preload(head, leave);
+        uint64_t head_bytes = 0;
+        const size_t n = store->preload(head, leave, &head_bytes);
         std::fprintf(stderr, "ds4: RAM store: %zu of the profile's hottest experts read in (%.1f GB) in %.1f s%s\n", n,
-                     (double) n * (double) L[0].blob / 1e9, (now_ms() - t0) / 1000.0,
+                     (double) head_bytes / 1e9, (now_ms() - t0) / 1000.0,
                      tail.empty() ? "" : "; the rest is read in the background");
         if (tail.empty()) return;
         store_bg = std::thread([this, tail, leave] {
             const double tb = now_ms();
             size_t got = 0;
+            uint64_t tail_bytes = 0;
             std::vector<std::pair<int, int>> piece;
             for (size_t i = 0; i < tail.size() && !quit.load(std::memory_order_relaxed); i += 128) {
                 piece.assign(tail.begin() + (long) i, tail.begin() + (long) std::min(tail.size(), i + 128));
-                got += store->preload(piece, leave);
+                got += store->preload(piece, leave, &tail_bytes);
             }
             std::fprintf(stderr, "ds4: RAM store: %zu more experts (%.1f GB) read in the background in %.1f s\n", got,
-                         (double) got * (double) L[0].blob / 1e9, (now_ms() - tb) / 1000.0);
+                         (double) tail_bytes / 1e9, (now_ms() - tb) / 1000.0);
         });
     }
     // at a window boundary: the store's ready slots become the device's (zero-copy) experts, taken back when it needs the room;
