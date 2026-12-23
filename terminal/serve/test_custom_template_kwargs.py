@@ -49,6 +49,18 @@ class CustomTemplateKwargs(unittest.TestCase):
         self.assertEqual(kwargs.get("terse"), False)
         self.assertIs(kwargs.get("enable_thinking"), False)
 
+    def test_muse_cutoff_date_reaches_only_the_request_that_sets_it(self):
+        frontend._FAMILY = "muse"
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "chat_template.jinja"
+            path.write_text("{{ messages[0].content }}|{{ cutoff_date | default('stock') }}|{{ current_date }}", encoding="utf-8")
+            tpl = ChatTemplate(path)
+            dates = {"cutoff_date": "2025-02-28", "current_date": "2026-03-10", "messages": 1}
+            for ctk, expected in ((dates, "2025-02-28|2026-03-10"), ({}, "stock|"), ({"cutoff_date": []}, "stock|")):
+                msgs, tools, kwargs = openai_to_messages({"messages": [{"role": "user", "content": "hi"}],
+                                                          "chat_template_kwargs": ctk})
+                self.assertEqual(tpl.render(msgs, tools=tools, **kwargs), "hi|" + expected)
+
     def test_other_families_untouched(self):
         frontend._FAMILY = "hy4"
         _, _, kwargs = openai_to_messages({"messages": [{"role": "user", "content": "hi"}],

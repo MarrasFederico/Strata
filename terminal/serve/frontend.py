@@ -1062,6 +1062,11 @@ def openai_to_messages(req: dict) -> tuple[list[dict], list[dict] | None, dict]:
         kwargs = dict(_OFF_KWARGS)
     if _FAMILY == "qwen4":
         kwargs.update(custom_template_kwargs(ctk))
+    elif _FAMILY == "muse":
+        # The stock Glimmer template prints these dates in its system turn.
+        for key in ("cutoff_date", "current_date"):
+            if isinstance(ctk.get(key), str):
+                kwargs[key] = ctk[key]
     kwargs.update(preserve_kwargs(req.get("chat_template_kwargs")))
     messages = _env_to_user(_late_system_to_user(messages))
     mark_continuation(messages, req)
