@@ -333,7 +333,24 @@ def _lead_card(cfg: dict, amd: bool = False) -> dict | None:
     return None
 
 
+def single_card_main(cfg: dict) -> int | None:
+    """NCX without a peer runs on visible device 0, not the last card of a layer split."""
+    if not cfg.get("gpu_roles") or not is_nemochonk(cfg) or str(cfg.get("backend") or "cuda").lower() != "cuda":
+        return None
+    from strata_control import gpu_roles, user_args
+    roles, _ = gpu_roles.saved_roles(cfg)
+    if not roles:
+        return None
+    args = user_args.merge(cfg.get("args"), user_args.capture(cfg))
+    if "--peer-device" in args or "--peer-auto" in args or not _is_ncx_model(_flag_value(args, "--model") or ""):
+        return None
+    return next((i for i, role in roles.items() if role == "main"), None)
+
+
 def _gpu_indices(cfg: dict) -> list[int]:
+    main = single_card_main(cfg)
+    if main is not None:
+        return [main]
     raw = cfg.get("gpu")
     raw = raw if isinstance(raw, (list, tuple)) else ([raw] if raw is not None else [0])
     out = []

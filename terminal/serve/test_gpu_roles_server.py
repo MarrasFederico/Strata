@@ -23,6 +23,25 @@ class Roles(unittest.TestCase):
         cfg2 = {"gpu_roles": {"0": "main", "1": "helper"}, "gpu": [1, 0], "args": []}      # even without gpu_order
         self.assertEqual(ordered_gpus(cfg2, {0: 1.0, 1: 9.0}), [1, 0])
 
+    def test_ncx_single_card_uses_main_for_cuda_and_budget(self):
+        from serve import nemochonk_kind
+        cfg = {"arch": "nemochonk", "args": ["--model", "Compact.strata"],
+               "gpu_roles": {"0": "helper", "1": "off", "2": "main"}, "gpu": [0, 2], "gpu_order": "as_given"}
+        for saved in (cfg, {k: v for k, v in cfg.items() if k != "gpu"}):
+            self.assertEqual(child_env(saved)["CUDA_VISIBLE_DEVICES"], "2")
+            self.assertEqual(nemochonk_kind._gpu_indices(saved), [2])
+            self.assertTrue(any("Helper" in line and "not used" in line for line in card_roles_lines(saved)))
+        self.assertEqual(cfg["gpu"], [0, 2])
+
+    def test_ncx_single_card_leaves_peer_and_legacy_orders_alone(self):
+        cfg = {"arch": "nemochonk", "args": ["--model", "Compact.strata"], "backend": "cuda",
+               "gpu_roles": {"0": "main", "1": "helper"}, "gpu": [1, 0], "gpu_order": "as_given"}
+        self.assertEqual(child_env(cfg)["CUDA_VISIBLE_DEVICES"], "0")
+        for change in ({"args": cfg["args"] + ["--peer-device", "1"]}, {"user_args": ["--peer-auto"]},
+                       {"args": ["--model", "community.gguf"]}, {"backend": "hip"}, {"gpu_roles": None}):
+            self.assertEqual(gpu_list({**cfg, **change}), [1, 0], change)
+        self.assertEqual(child_env({**cfg, "gpu": [1]})["CUDA_VISIBLE_DEVICES"], "1")
+
     def test_one_card_on(self):
         cfg = {"gpu_roles": {"0": "off", "1": "main"}, "gpu": 1, "gpu_order": "as_given", "args": []}
         self.assertEqual(gpu_list(cfg), [1])

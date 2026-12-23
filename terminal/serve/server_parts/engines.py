@@ -19,6 +19,7 @@ from strata_control import engine_component
 from strata_control import reader_room
 from strata_control import gpu_roles
 
+from serve import nemochonk_kind
 from serve.server_parts.base import ENGINE_SILENCE_S
 
 
@@ -703,6 +704,9 @@ def gpu_list(cfg: dict) -> list[int]:
     numbers them; [] when it names none."""
     roles, _ = gpu_roles.saved_roles(cfg)       # "gpu_roles" (Main / Helper / Off per card) wins unless "gpu" was edited by hand
     if roles is not None:
+        main = nemochonk_kind.single_card_main(cfg)
+        if main is not None:
+            return [main]
         legacy = _gpu_numbers(cfg.get("gpu"))
         return legacy if legacy else gpu_roles.engine_order(roles)     # Main LAST; Off cards left out; [] when every card is Off
     return _gpu_numbers(cfg.get("gpu"))
@@ -742,6 +746,8 @@ def card_roles_lines(cfg: dict) -> list[str]:
     word = {"main": "Main", "helper": "Helper", "off": "Off"}
     out.append("[strata] card roles: " + ", ".join(f"{word[r]} GPU {i}" for r in ("main", "helper", "off")
                                                     for i in sorted(roles) if roles[i] == r) + " (numbers as nvidia-smi gives them)")
+    if "helper" in roles.values() and nemochonk_kind.single_card_main(cfg) is not None:
+        out.append("[strata] NemoChonk is starting on the Main card alone. Helper cards are not used in this single-card plan.")
     return out
 
 
