@@ -185,6 +185,15 @@ STUBBORN = (
 )
 
 
+class ShutdownWaits(unittest.TestCase):
+    def test_longer_quit_wait_extends_the_host_deadline_too(self):
+        from serve.owner_guard import shutdown_waits
+        for raw in ("", "0", "20", "121", "1.5", "bad", "9" * 5000):
+            self.assertEqual(shutdown_waits(raw), (20, 8.0))
+        for seconds in (21, 60, 120):
+            self.assertEqual(shutdown_waits(str(seconds)), (seconds, seconds + 35))
+
+
 class HardFallback(unittest.TestCase):
     """The clean stop has a deadline: an engine that ignores STOP, QUIT and SIGTERM is killed, and close() returns."""
 

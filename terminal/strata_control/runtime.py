@@ -45,7 +45,7 @@ except ImportError:  # Windows has no qualified owner transport yet.
     fcntl = None
 
 from strata_control import owner_transport, paths, posix_owner, private_files, procs, profiles, readiness, winproc
-from serve import launch_identity
+from serve import launch_identity, owner_guard
 from strata_control.profiles import ProfileError
 
 
@@ -610,7 +610,7 @@ CHILD_EXIT_GRACE = 10.0     # seconds a host whose server ended on its own keeps
 DIE_WITH_MISSES = 3         # consecutive looks, a second apart, at a process that cannot be found before the owner calls it gone (#4973)
 STATUS_RPC_TIMEOUT = 10.0   # seconds one status question may take; a busy owner is asked again until the start's wait is over (#5177)
 VERIFY_BUDGET = 180.0       # seconds an engine that says it is up may take to answer its first token, whatever is left of the load wait (#5177 #5059)
-STOP_KILL_GRACE = 8.0       # seconds past shutdown_timeout the host waits for its server to end before it kills the tree (Host._stop_child)
+STOP_KILL_GRACE = owner_guard.STOP_KILL_GRACE  # seconds past shutdown_timeout the host waits for its server to end before it kills the tree (Host._stop_child)
 STOP_REAP_WAIT = 10.0       # seconds it then waits for the killed tree to be gone
 STOP_SETTLE = 12.0          # seconds a server that ended with a non-zero code is given to let go of its port before the stop is called failed (R3: rc=1, down seconds later)
 MAX_START_WAIT = 1800     # seconds a start may wait for the model: a 250 GB set on a slow disk needs more than 10 minutes (#3949)

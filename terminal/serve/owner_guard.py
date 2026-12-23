@@ -21,6 +21,20 @@ import threading
 import time
 
 
+def shutdown_waits(raw: str) -> tuple[int, float]:
+    """#11044: engine QUIT time and the host's post-drain grace, in seconds."""
+    raw = raw.strip()
+    if len(raw) <= 3 and raw.isascii() and raw.isdigit():
+        seconds = int(raw)
+        if 21 <= seconds <= 120:
+            # Allow for cancellation, engine QUIT, TERM, KILL and scheduling slack.
+            return seconds, 5 + seconds + 5 + 20 + 5
+    return 20, 8.0
+
+
+ENGINE_QUIT_WAIT_S, STOP_KILL_GRACE = shutdown_waits(os.environ.get("STRATA_ENGINE_QUIT_WAIT_S", ""))
+
+
 def _stop_gracefully() -> None:
     import _thread
     _thread.interrupt_main()
