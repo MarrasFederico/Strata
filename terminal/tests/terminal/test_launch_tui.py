@@ -950,6 +950,33 @@ class SaveAndRun(Base):
             self.assertTrue(app.stopped_after_save)
         self.run_app(case)
 
+    def test_clear_name_after_edit_shows_a_free_preset_name(self):
+        old = "IQ3_XXS 256K"
+        store.save(S.LaunchSettings(name=old, family="swift", model="IQ3_XXS", context=262144))
+        store.save(S.LaunchSettings(name="iq2_xs-256k", family="swift", model="IQ3_S", context=32768))
+
+        async def case(app, pilot, ctx):
+            app.begin_setup(preset=old)
+            await pilot.pause()
+            ctx.settings.model = "IQ2_XS"
+            app.goto("save")
+            await pilot.pause()
+            field = app.screen.query_one("#name")
+            self.assertEqual(field.value, old)
+            await press(pilot, "tab", "ctrl+a", "ctrl+k", "enter")
+            self.assertEqual(field.value, "IQ2_XS 256K (2)")
+            await press(pilot, "down", "down", "enter")
+            self.assertEqual(store.load("IQ2_XS 256K (2)").model, "IQ2_XS")
+            self.assertEqual(store.load("iq2_xs-256k").model, "IQ3_S")
+            self.assertEqual(store.load(old).model, "IQ3_XXS")
+        self.run_app(case)
+
+    def test_default_name_leaves_room_for_the_suffix_in_the_file_name(self):
+        ctx = make_ctx(settings=S.LaunchSettings(model="Q" * 50, context=32768))
+        first = ctx.default_name()
+        store.save(ctx.settings, first)
+        self.assertNotEqual(S.slug(ctx.default_name()), S.slug(first))
+
     def test_the_name_can_be_typed(self):
         async def case(app, pilot, ctx):
             await press(pilot, *("enter",) * 7, "n", "enter")

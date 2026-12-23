@@ -2472,10 +2472,12 @@ class SaveScreen(Base):
 
     def action_rename(self) -> None:
         self.query_one("#name", Input).focus()
-        self.say("Type the preset's name and press Enter.")
+        self.say("Type a name or clear the field for a suggested name, then press Enter.")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "name":
+            if not event.input.value.strip():
+                event.input.value = self.ctx.default_name()
             self.set_focus(None)
             self.say("")
 

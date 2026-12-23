@@ -249,13 +249,15 @@ class Ctx:
     def default_name(self) -> str:
         s = self.settings
         base = f"{s.model or 'my model'} {S.context_label(s.context)}"
-        names = {p.name for p in store.list_presets()}
-        if base not in names:
-            return base
+        used = {S.slug(p.name) for p in store.list_presets() if p.name}
+        candidate = base
         n = 2
-        while f"{base} ({n})" in names:
+        while S.slug(candidate) in used:
+            # Leave room for the suffix in the 48-character preset file slug.
+            suffix = f" ({n})"
+            candidate = base[:48 - len(suffix)].rstrip() + suffix
             n += 1
-        return f"{base} ({n})"
+        return candidate
 
     def warnings(self) -> list[str]:
         s = self.settings
