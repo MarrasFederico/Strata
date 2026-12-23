@@ -7595,6 +7595,11 @@ class ConnectionClose(unittest.TestCase):
             r.read()
             return r.headers
 
+    def test_json_declares_utf8_for_windows_powershell(self):
+        headers = self.headers(stream=False)
+        self.assertEqual(headers.get_content_type(), "application/json")
+        self.assertEqual(headers.get_content_charset(), "utf-8")
+
     def test_a_non_streamed_answer_says_the_connection_closes(self):
         self.assertEqual(self.headers(stream=False).get("Connection"), "close")
 
