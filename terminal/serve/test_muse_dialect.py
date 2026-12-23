@@ -413,6 +413,22 @@ class DeclaredTypeAndNestedOpenerTest(unittest.TestCase):
                 '</atem:parameter></atem:invoke></atem:function_calls>')
         self.assertEqual(self._parse(body), [{"text": 'x ' + inner}])
 
+    def test_declared_numbers_keep_integer_precision_and_nonfinite_text(self):
+        tools = [{"name": "lookup", "parameters": {"type": "object", "properties": {"id": {"type": "number"}}}}]
+        for raw, want in (("1234567890123456789", 1234567890123456789), ("5", 5), ("-1.25e2", -125.0),
+                          ("nan", "nan"), ("NaN", "NaN"), ("Infinity", "Infinity"), ("1e9999", "1e9999")):
+            with self.subTest(raw=raw):
+                parser = MuseOutputParser(tools=tools, declared_only=True, stream_tools=True)
+                text = (' to=lookup<|message|><atem:function_calls><atem:invoke name="lookup">'
+                        '<atem:parameter name="id">' + raw + '</atem:parameter></atem:invoke></atem:function_calls><|eom|>')
+                events = []
+                for i in range(0, len(text), 7):
+                    events.extend(parser.feed(text[i:i + 7]))
+                events.extend(parser.finish("stop"))
+                args, = [e.call.arguments for e in events if e.kind == "tool_call"]
+                self.assertEqual(args, {"id": want})
+                self.assertIs(type(args["id"]), type(want))
+
     def test_a_declared_key_matches_case_and_hyphen_aliases(self):
         types = {"max_tokens": "integer", "Temperature": "number"}
         self.assertEqual(D._declares(types, "Max-Tokens"), "integer")
