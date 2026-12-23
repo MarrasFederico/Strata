@@ -43,6 +43,26 @@ class ControlPaths(unittest.TestCase):
         self.assertEqual(control_paths.repoint_value("/home/u/controller/x", here), "/home/u/controller/x")
         self.assertEqual(control_paths.repoint_value(32768, here), 32768)
 
+    def test_serve_repoints_after_reading_the_saved_config(self):
+        from unittest.mock import patch
+        from serve import server
+
+        here = _control(self.root, "current")
+        gone = "/tmp/.mount_StrataOLD/usr/lib/Strata/control"
+        path = self.root / "launch.json"
+        saved = json.dumps({"cwd": gone, "args": ["--expert-profile", gone + "/data/expert-profile.bin"]})
+        path.write_text(saved, encoding="utf-8")
+        with patch("strata_control.private_files.adopt_user_defaults"), \
+                patch.object(server.lifeline, "install_stop_handlers"), \
+                patch.object(control_paths, "this_control", return_value=here), \
+                patch.object(server, "apply_saved_tuning", side_effect=StopIteration) as tuning:
+            with self.assertRaises(StopIteration):
+                server._main(["--engine", "strata", "--config", str(path)])
+        cfg = tuning.call_args.args[0]
+        self.assertEqual(cfg["cwd"], str(here))
+        self.assertEqual(cfg["args"][1], str(here / "data" / "expert-profile.bin"))
+        self.assertEqual(path.read_text(encoding="utf-8"), saved)
+
     def test_the_update_test_start_uses_the_repointed_config(self):
         src = (Path(control_paths.__file__).parent / "updater.py").read_text(encoding="utf-8")
         at = src.index('cfg = json.loads(source.read_text(encoding="utf-8-sig"))')
