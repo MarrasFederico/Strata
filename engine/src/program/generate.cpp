@@ -13269,10 +13269,12 @@ int main(int argc, char** argv) {
                          nib_x.seconds, (int) profile[c].first, (int) profile[c].second);
         }
         mem_mark("the profile fill");
-        std::fprintf(stderr, "strata generate: pre-filled %lld of %lld slots from the profile in %.1f s (%.0f MB/s); "
-                             "slot 0 verified\n",
-                     (long long) prefilled, (long long) (per_layer ? xcache.slots() : want), fill_s,
-                     fill_s > 0 ? (double) fill_bytes / 1e6 / fill_s : 0.0);
+        const int64_t fill_slots = per_layer ? xcache.slots() : want;
+        const char* check = prefilled > 0 ? "slot 0 verified"
+                          : fill_slots == 0 ? "no VRAM expert slots" : "no slots filled";
+        std::fprintf(stderr, "strata generate: pre-filled %lld of %lld slots from the profile in %.1f s (%.0f MB/s); %s\n",
+                     (long long) prefilled, (long long) fill_slots, fill_s,
+                     fill_s > 0 ? (double) fill_bytes / 1e6 / fill_s : 0.0, check);
 #if defined(STRATA_HAVE_Q4S)
         // ONE-ENG (CUDA first; HIP too since FX-AMD-PERF, #10187: strata-q4-lite kept the spilled experts in page-locked RAM on
         // AMD as well, and the main route's AMD start left every miss to the CPU pool on the mapped file, 3-7 tok/s on a 16 GB RX 6800 XT
