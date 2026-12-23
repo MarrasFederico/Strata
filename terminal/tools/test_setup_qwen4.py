@@ -419,6 +419,31 @@ class Install(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(calls, ["engine_step", "main_installed_engine=True"], calls)          # one engine step, before the route was chosen: the main route
 
+    def test_intel_tier_checks_the_selected_engine_before_converting(self):
+        """A newer package for another card cannot make an old SYCL engine read the Q4S pack (#11168)."""
+        from types import SimpleNamespace
+        other = SimpleNamespace(backend="cuda", version="0.1.89", raw={"features": ["strata_on_main"]})
+        for features, ready in ((None, False), (["strata_on_main"], True), ({"strata_on_main": 0}, False), ({"strata_on_main": 1}, True)):
+            main = mock.Mock(return_value=0)
+
+            def engine(eng, gpu):
+                found = SimpleNamespace(root=eng, backend="sycl", version="0.1.74", raw={"features": features})
+                return {"engine_step": setup.engine_step, "shape_engine_fetch": lambda a: found, "install_qwen4_main": main}
+
+            with self.subTest(features=features), mock.patch.object(qwen4_family, "intel_card_archs", return_value=["bmg-g21"]), \
+                    mock.patch("strata_control.shape_engine.installed", return_value=[other]), \
+                    mock.patch.object(setup, "fail", side_effect=SystemExit(1)) as fail:
+                args = dict(model="Compact", ple="q4", backend="sycl", arch="bmg-g21", vision="no", vram_gb=12, ram=32, extra_patches=engine)
+                if ready:
+                    self.run_install(**args)
+                    main.assert_called_once()
+                else:
+                    with self.assertRaises(SystemExit):
+                        self.run_install(**args)
+                    main.assert_not_called()
+                    self.assertIn("0.1.74", fail.call_args[0][0])
+                    self.assertIn("UD-Q4_K_XL", fail.call_args[0][1])
+
     def test_the_intel_card_reaches_the_main_route_through_the_install_whatever_its_memory(self):
         """A Battlemage tier installs on the main route at each memory budget, with Read Pictures on or off."""
         from types import SimpleNamespace

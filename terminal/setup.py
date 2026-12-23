@@ -10776,6 +10776,8 @@ def shape_engine_step(a, gpu, vision, *, hip: bool = False, cuda_tk=None):
     if found is None:
         return llama, home() / "engine", {"version": "99.0.0", "source": "local", "component": "missing"}, [], gpu, "none"
     eng, meta = Path(found.root), {"version": found.version, "backend": found.backend, "source": "local", "shape": shape}
+    if shape == qwen4_family.SHAPE and found.backend == "sycl":
+        meta["strata_on_main"] = qwen4_family.component_declares(found, qwen4_family.ENGINE_CAPABILITY_FLAGS["strata_on_main"])
     if vision != "none":
         if (eng / VEXE).is_file():
             ok(f"image encoder: {eng / VEXE} (carried by the engine component)")
@@ -14742,6 +14744,9 @@ def install_qwen4(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted):
     tier_now = folder / qwen4_family.MODEL_FILES[model] if model in qwen4_family.BUILDS else None         # the file that is on the disk (v2 or v3) decides how big the tier is for the route rule; none yet: the current pin (v3)
     tier_bytes = tier_now.stat().st_size if (tier_now is not None and tier_now.is_file()) else None
     if qwen4_family.uses_main_converter(model, backend, vram_gib=0.0 if unified else vram_gib, ctx=ctx, model_bytes=tier_bytes, ram_gib=ram_gib, pictures=vision):          # a .strata tier on CUDA/SYCL main `strata` (STRATA_QWEN4_ON_MAIN=1/0 forces; else the default rule: it does not fit the card and the engine declares strata_on_main): falls back cleanly to strata-q4-lite when disk is short
+        if first is not None and first[2].get("strata_on_main") is False:     # an older SYCL component cannot read the Q4S v6 pack (#11168)
+            fail(f"{fam['title']} {model} needs a newer Intel Arc engine than {first[2]['version']}",
+                 "update the Qwen4 engine for this card or choose UD-Q4_K_XL")
         return install_qwen4_main(a, family, fam, gpu, hip, amd, cuda_tk, port, adopted, model=model, ctx=ctx, tag=tag, folder=folder, own=own, backend=backend, vram_gib=vram_gib,
                                   ram_gib=ram_gib, unified=unified, mtp_mode=mtp_mode, effort=effort, ple_asked=ple_asked, kv=kv, vision=vision, loop_on=loop_on)
     fail(f"{fam['title']} {model} has no engine for this card ({backend})", "the .strata builds run on NVIDIA, AMD, Intel Arc and Apple GPUs")      # (0.2.34: the standalone strata-q4-lite install that stood here is gone; no route reached it)

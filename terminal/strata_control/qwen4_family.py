@@ -705,7 +705,15 @@ def engine_declares(flag: str, components=None) -> bool:
         have = shape_engine.installed(SHAPE, components)
         if not have:
             return flag in planned_features(components)
-        features = (getattr(have[-1], "raw", None) or {}).get("features")
+        return component_declares(have[-1], flag)
+    except Exception:                                        # noqa: BLE001
+        return False
+
+
+def component_declares(component, flag: str) -> bool:
+    """Read the selected engine's manifest, even when a newer package for another card is installed."""
+    try:
+        features = (getattr(component, "raw", None) or {}).get("features")
         if isinstance(features, dict):
             return str(features.get(flag)) not in ("", "0", "None", "False", "false")
         return flag in [str(x) for x in features or []]
