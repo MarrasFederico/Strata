@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include "../glimmer_model.hpp"
+#include "../glimmer_letterbox.hpp"
 #include "../glimmer_host_dequant.hpp"
 #include "../glimmer_cpu_selector.hpp"
 #include "../glimmer_suffix.hpp"
@@ -59,6 +60,15 @@
 namespace {
 
 using namespace strata::glimmer;
+
+constexpr auto landscape = vision_letterbox(1280, 720, 896);
+constexpr auto portrait = vision_letterbox(720, 1280, 896);
+constexpr auto square = vision_letterbox(1000, 1000, 896);
+static_assert(landscape.width == 896 && landscape.height == 504 && landscape.top == 196 && landscape.left == 0);
+static_assert(portrait.width == 504 && portrait.height == 896 && portrait.top == 0 && portrait.left == 196);
+static_assert(square.width == 896 && square.height == 896 && square.top == 0 && square.left == 0);
+static_assert(vision_letterbox(1, 10000, 224).width == 1);
+
 namespace kern = strata::glimmer::kernels;
 
 struct TestFailure : std::runtime_error {

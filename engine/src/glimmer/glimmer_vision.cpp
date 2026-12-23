@@ -5,6 +5,7 @@
 // with zero baseline TU SIMD tainting.
 
 #include "glimmer_vision.hpp"
+#include "glimmer_letterbox.hpp"
 #include "glimmer_gguf.hpp"
 #include "glimmer_host_dequant.hpp"
 #include "glimmer_vision_kernels.hpp"
@@ -1417,21 +1418,22 @@ bool GlimmerVision::encode_image_file(const std::string& image_path, VisionImage
 
     if (ctx.check_cancel()) { err = "cancelled"; return false; }
 
-    // 1. Parallel bilinear resize to S x S and normalize with (x/255 - mean) / std
+    // 1. Resize without stretching. The unused borders stay zero in normalized space.
+    const auto box = vision_letterbox(img_w, img_h, S);
     std::vector<float> pix(static_cast<size_t>(3) * S * S);
     {
         constexpr int kRowChunk = 16;
-        const int n_chunks = (S + kRowChunk - 1) / kRowChunk;
+        const int n_chunks = (box.height + kRowChunk - 1) / kRowChunk;
         pool.parallel_for(n_chunks, [&](int /*wid*/, int cidx) {
             const int y_start = cidx * kRowChunk;
-            const int y_end = std::min(S, y_start + kRowChunk);
+            const int y_end = std::min(box.height, y_start + kRowChunk);
             for (int y = y_start; y < y_end; ++y) {
-                const float sy = (static_cast<float>(y) + 0.5f) * static_cast<float>(img_h) / static_cast<float>(S) - 0.5f;
+                const float sy = (static_cast<float>(y) + 0.5f) * static_cast<float>(img_h) / static_cast<float>(box.height) - 0.5f;
                 const int y0 = std::max(0, std::min(img_h - 1, static_cast<int>(std::floor(sy))));
                 const int y1 = std::min(img_h - 1, y0 + 1);
                 const float fy = std::max(0.0f, std::min(1.0f, sy - static_cast<float>(y0)));
-                for (int x = 0; x < S; ++x) {
-                    const float sx = (static_cast<float>(x) + 0.5f) * static_cast<float>(img_w) / static_cast<float>(S) - 0.5f;
+                for (int x = 0; x < box.width; ++x) {
+                    const float sx = (static_cast<float>(x) + 0.5f) * static_cast<float>(img_w) / static_cast<float>(box.width) - 0.5f;
                     const int x0 = std::max(0, std::min(img_w - 1, static_cast<int>(std::floor(sx))));
                     const int x1 = std::min(img_w - 1, x0 + 1);
                     const float fx = std::max(0.0f, std::min(1.0f, sx - static_cast<float>(x0)));
@@ -1443,7 +1445,7 @@ bool GlimmerVision::encode_image_file(const std::string& image_path, VisionImage
                         const float v0 = v00 + (v01 - v00) * fx;
                         const float v1 = v10 + (v11 - v10) * fx;
                         const float v = (v0 + (v1 - v0) * fy) / 255.0f;
-                        pix[(static_cast<size_t>(c) * S + y) * S + x] = (v - impl_->mean[c]) / impl_->std_v[c];
+                        pix[(static_cast<size_t>(c) * S + box.top + y) * S + box.left + x] = (v - impl_->mean[c]) / impl_->std_v[c];
                     }
                 }
             }
