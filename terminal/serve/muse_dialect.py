@@ -375,6 +375,9 @@ class MuseDialect:
         while self._step(out, final=final):
             pass
         if final:
+            # A length cap just after a channel change can leave only the next assistant header.
+            if reason == "length" and self.state == "lead" and self.recipient and self.buf == _START:
+                self.buf = ""
             self._flush(out)
         return [(k, t) for k, t in out if t or k == "boundary"]
 

@@ -249,6 +249,22 @@ class MuseArgumentTest(unittest.TestCase):
 
 
 class ParserTest(unittest.TestCase):
+    def test_budget_ends_on_next_assistant_header(self):
+        marker = "<|start|>assistant"
+        for size in (1, 7, 100):
+            text = REASON + marker
+            p = MuseOutputParser()
+            events = []
+            for i in range(0, len(text), size):
+                events += p.feed(text[i:i + size])
+            events += p.finish("length")
+            self.assertEqual([(e.kind, e.text) for e in events if e.kind != "reasoning"], [])
+            self.assertEqual("".join(e.text for e in events), "plan it")
+        for text, reason in ((marker, "length"), (REASON + marker, "stop"),
+                             (REASON + " to=user" + MSG + marker, "length")):
+            events = D.MuseDialect().feed_channels(text, final=True, reason=reason)
+            self.assertEqual("".join(t for k, t in events if k == "content"), marker)
+
     def test_muse_template_bos_is_scoped_to_muse(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chat_template.jinja"
