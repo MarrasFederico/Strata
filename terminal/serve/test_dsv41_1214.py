@@ -125,6 +125,12 @@ class Dsv41SamplingKindAndVision(unittest.TestCase):
         self.assertEqual(model_card_sampling("deepseek41", True), {"temperature": 1.0, "top_p": 1.0})
         self.assertEqual(model_card_sampling("deepseek41", False), {"temperature": 1.0, "top_p": 1.0})
 
+    def test_dsv41_drops_the_launchers_prompt_cache_spread(self):
+        args = ["--model", "DeepSeek.gguf", "--max-context", "262144", "--gpus", "0,1"]
+        cfg = {"arch": "deepseek41", "args": [*args, "--prompt-cache-spread"]}
+        self.assertEqual(dsv41_kind.engine_args(cfg, announce=False), args)
+        self.assertIn("--prompt-cache-spread", cfg["args"])
+
     def test_kind_auto_wires_engram_dspark_and_vision_mode(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

@@ -133,7 +133,8 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
             if vdev == "gpu" and "--vision-resident" not in args:
                 args += ["--vision-resident"]
 
-    return args
+    # Terminal adds the shared engine's spread default. strata-dsv41 rejects that option.
+    return [arg for arg in args if arg != "--prompt-cache-spread"]
 
 
 def refuse(engine, req: dict) -> None:
