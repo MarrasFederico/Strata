@@ -488,6 +488,14 @@ class SetupArgs(unittest.TestCase):
         with Home():
             return Runner(S.LaunchSettings(**values), catalog=catalog(HW_12)).setup_args()
 
+    def test_qwen4_strata_vision_device_reaches_setup(self):
+        from strata_control import qwen4_family
+        for model in (*qwen4_family.BUILDS, "balanced"):
+            for vision, want in (("gpu", "gpu"), ("cpu", "cpu"), ("on", "yes"), ("off", "no")):
+                with self.subTest(model=model, vision=vision):
+                    args = self.args_for(family=qwen4_family.FAMILY, model=model, vision=vision)
+                    self.assertEqual(args[args.index("--vision") + 1], want)
+
     def test_custom_qwen4_keeps_the_selected_trunk_and_ple_file(self):
         inconsistent = {}
 

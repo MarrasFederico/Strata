@@ -1969,6 +1969,10 @@ class Runner:
             return "yes" if s.vision == "on" else s.vision
         if self.is_nemochonk() or self.is_glimmer():         # NemoChonk / Muse-Glimmer: `gpu` / `cpu` go to setup directly
             return s.vision if s.vision in ("gpu", "cpu") else "yes"
+        if self.is_qwen4() and s.vision in ("gpu", "cpu"):
+            from strata_control import qwen4_family
+            if str(s.model).title() in qwen4_family.BUILDS:
+                return s.vision
         if self.is_native_strata_family():
             return "yes"
         return "yes" if s.vision == "on" else s.vision
