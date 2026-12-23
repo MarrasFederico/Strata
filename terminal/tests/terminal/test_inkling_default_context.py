@@ -8,6 +8,7 @@ loads slowly, refused with the number that would fit only when the engine could 
 The sizes come from the same planner everything else uses (strata_control/inkling_fit.py)."""
 from __future__ import annotations
 
+import argparse
 import sys
 import unittest
 from pathlib import Path
@@ -161,6 +162,21 @@ class TheLaunchUsesTheSameRule(unittest.TestCase):
             cat = catalog(HW_24)
             self.assertEqual(cat.max_context("inkling-2-mini", "SQ-20", HW_24), 131072)
             self.assertIsNone(cat.inkling_context("SQ-20", HW_24)["note"])
+
+    def test_launch_with_only_the_family_chooses_an_inkling_build(self):
+        from strata_cli.launch import cmd as C
+        ap = argparse.ArgumentParser()
+        C.add_parsers(ap.add_subparsers(dest="cmd"))
+        mixed = {**HW_24, "gpus": [HW_24["gpus"][0], {**self.SMALL["gpus"][0], "index": 1}]}
+        for hw, flags, want in ((self.SMALL, [], "SQ-10"), (HW_24, [], "SQ-20"), (HW_24, ["--model", "SQ-10"], "SQ-10"),
+                                (mixed, ["--gpu", "1"], "SQ-10"), (mixed, ["--gpu-roles", "0=off,1=main"], "SQ-10")):
+            with self.subTest(want=want, flags=flags), Home():
+                cat = catalog(hw)
+                args = ap.parse_args(["launch", "--family", "inkling-2-mini", "--plan", *flags])
+                s, _ = C.settings_from_args(args, cat)
+                s, notes = C.apply_defaults(s, cat)
+                self.assertEqual((s.family, s.model), ("inkling-2-mini", want))
+                self.assertFalse(any("No model was named" in n.text for n in notes))
 
     def test_launch_with_no_context_keeps_128k_on_a_mac_that_loads_it_slowly(self):
         from strata_cli.launch import cmd as C
