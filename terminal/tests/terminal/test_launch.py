@@ -1066,6 +1066,7 @@ class FlagsCommand(unittest.TestCase):
     def test_mtp_flag_is_listed_planned_and_copyable(self):
         code, out, err = run_cli(["launch", "--help"])
         self.assertIn("--mtp", out)
+        self.assertIn("NemoChonk (NCX on CUDA): by default, DMTP-5 requires a request temperature of 0", " ".join(out.split()))
         p = self.plan("--model", "q2_0", "--context", "32k", "--vision", "off", "--mtp", "off")
         self.assertEqual(p["settings"]["mtp"], "off")
         self.assertIn("--mtp off", p["flags"])
