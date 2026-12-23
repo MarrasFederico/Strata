@@ -80,6 +80,48 @@ class Parallel(unittest.TestCase):
             self.assertEqual(len(set(again)), len(again))
         self.assertEqual(self.siblings(), ["package.part"])
 
+    def interrupted(self, srv, *, hole=20, data=base.DATA):
+        self.partial.parent.mkdir(parents=True, exist_ok=True)
+        setup._claim_part(self.partial, srv.url)
+        with self.partial.open("wb") as out:
+            out.write(data[:hole * base.CHUNK])
+            out.seek((hole + 1) * base.CHUNK)
+            out.write(data[(hole + 1) * base.CHUNK:])
+        pieces = set(range(-(-len(data) // base.CHUNK))) - {hole}
+        self.assertTrue(setup._save_pieces(self.partial, len(base.DATA), pieces))
+
+    def test_last_piece_arrived_before_a_middle_piece(self):
+        with base.Server() as srv:
+            self.interrupted(srv)
+            self.assertEqual(self.partial.stat().st_size, len(base.DATA))
+            self.assertEqual(self.go(srv).read_bytes(), base.DATA)
+            self.assertEqual(base.asked(srv), [20])
+        self.assertEqual(self.siblings(), ["package.part"])
+
+    def test_one_stream_does_not_append_after_a_hole(self):
+        for ranges, connections in ((False, "4"), (True, "1")):
+            with self.subTest(ranges=ranges), base.Server(ranges=ranges) as srv, mock.patch.dict(os.environ, {"STRATA_DL_CONNECTIONS": connections}):
+                self.interrupted(srv, data=base.DATA[:30 * base.CHUNK])
+                self.assertEqual(self.go(srv).read_bytes(), base.DATA)
+                self.assertEqual(srv.max_streams, 1)
+                self.assertEqual(self.siblings(), ["package.part"])
+
+    def test_complete_file_with_a_stale_piece_list_works_offline(self):
+        with base.Server() as srv:
+            self.interrupted(srv)
+            self.partial.write_bytes(base.DATA)
+            self.assertEqual(self.go(srv).read_bytes(), base.DATA)
+            self.assertEqual((srv.heads, srv.gets), (0, []))
+        self.assertEqual(self.siblings(), ["package.part"])
+
+    def test_a_bad_finished_piece_still_fails_the_hash_after_resuming(self):
+        with base.Server() as srv:
+            self.interrupted(srv, data=b"x" + base.DATA[1:])
+            with self.assertRaises(transfer.ChecksumMismatch):
+                self.go(srv)
+            self.assertEqual(base.asked(srv), [20])
+        self.assertEqual(self.siblings(), [])
+
     def test_a_host_without_range_support_is_one_stream(self):
         with base.Server(ranges=False) as srv:
             got = self.go(srv)
@@ -113,7 +155,7 @@ class Parallel(unittest.TestCase):
 
     def test_a_server_that_fails_for_good_is_a_resumable_error_with_the_pieces_kept(self):
         def faults(path, start, end, nth):
-            return 500 if start >= 20 * base.CHUNK else None
+            return ("status", 500) if start >= 20 * base.CHUNK else None
         with base.Server(faults=faults) as srv, mock.patch.object(setup, "DL_ROUNDS", 1), mock.patch.object(setup, "DL_CHUNK_TRIES", 1):
             with self.assertRaises(transfer.TransferError) as caught:
                 self.go(srv)

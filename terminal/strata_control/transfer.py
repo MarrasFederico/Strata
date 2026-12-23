@@ -393,10 +393,7 @@ def _parallel(location: str, partial: Path, size: int, progress, cancel, what: s
     except (OSError, http.client.HTTPException) as exc:
         got = partial.stat().st_size if partial.exists() else 0
         raise Interrupted(f"the download of {location} was interrupted ({type(exc).__name__}: {exc}); the pieces that are whole are kept and the next try continues", resumable=True) from None
-    if not whole:                                          # no ranges: nothing was written; a part that was started this way cannot go on as one stream
-        if pieces.exists():
-            partial.unlink(missing_ok=True)
-            _drop_pieces(partial)
+    if not whole:
         return False
     _drop_pieces(partial)
     return True
@@ -417,9 +414,19 @@ def download(location: str, partial: Path, *, size: int, sha256: str,
     partial = Path(partial)
     partial.parent.mkdir(parents=True, exist_ok=True)
     have = partial.stat().st_size if partial.exists() else 0
+    pieces = partial.with_name(partial.name + ".chunks")
     if have > size:
         partial.unlink()
+        _drop_pieces(partial)
         have = 0
+    if have == size and pieces.is_file() and partial.is_file():
+        # The last range can land before a middle one. A complete copy still works offline.
+        if sha256_file(partial) == sha256.lower():
+            _drop_pieces(partial)
+            if progress:
+                progress(size, size)
+            return partial
+        have = 0  # let the ranged downloader resume from its piece list, not the file length
     if have < size and kind_of(location) in ("http", "https"):
         # #10926: reuse a verified file from the local Hugging Face Hub cache without hitting the network.
         from strata_control import discovery as _disc
@@ -429,6 +436,7 @@ def download(location: str, partial: Path, *, size: int, sha256: str,
             try:
                 with cached.open("rb") as src:
                     _copy(src, partial, "wb", 0, size, progress, cancel)
+                _drop_pieces(partial)
                 have = partial.stat().st_size if partial.exists() else 0
             except OSError:
                 partial.unlink(missing_ok=True)
@@ -436,6 +444,10 @@ def download(location: str, partial: Path, *, size: int, sha256: str,
     if have < size and _parallel(location, partial, size, progress, cancel, what or "the download"):
         have = size
     elif have < size:
+        # No ranges, or the next run uses one connection. A file with holes is not a prefix.
+        if pieces.is_file():
+            partial.unlink(missing_ok=True)
+            _drop_pieces(partial)
         what = what or "the download"
         clock = netpolicy.StallClock()
         first = True
