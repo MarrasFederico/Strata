@@ -5419,6 +5419,7 @@ int main(int argc, char** argv) {
         ctx = ctx_need;
     }
     if (!e.load(model, ctx, tmax)) return 1;
+    tmax = e.Tmax;  // Loading can shrink the row scratch to preserve expert pool headroom.
     if (!dmtp_path.empty() && !e.load_dmtp(dmtp_path)) return 1;
     if (cmd == "serve") {
         // greedy requests are decoded speculatively (draft from the request's predicted output and the history) when at least 40% of the experts are in the VRAM pool (below that the CPU experts matter more and are kept); --spec 0|1 overrides.
