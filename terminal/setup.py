@@ -13082,6 +13082,7 @@ def qwen4_update_tier(cfg_path: Path, *, fetch=None, free_bytes=None, running=No
         res = {"needed": True, "updated": False, "rebuilt": False, "failed": True, "note": f"The new file could not be downloaded now ({e}). Nothing was changed."}
     res["route_changed"] = False
     if res.get("updated") and result_cfg and not was_main:                  # q4-lite -> main: the config now names the converted model (written whole, then moved over the old one)
+        user_args.stamp(result_cfg, user_args.capture(cfg))              # the new route's arguments are setup's own changes, as in qwen4_move_to_main
         try:
             tmp = Path(cfg_path).with_name(Path(cfg_path).name + ".new")
             tmp.write_text(json.dumps(result_cfg, indent=2), encoding="utf-8")

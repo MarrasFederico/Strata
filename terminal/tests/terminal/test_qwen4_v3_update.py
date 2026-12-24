@@ -616,6 +616,17 @@ class UpdateOfARealControl0178Install(unittest.TestCase):
         self.assertEqual(prepare.call_args.args[3], {name: self.raw / name for name in F.TOKENIZER_FILES})        # the four published files, not the converted copy
         self.assertTrue(F.is_main_converted_config(json.loads(self.cfg_path.read_text(encoding="utf-8"))))
 
+    def test_the_route_change_keeps_only_the_users_options(self):
+        setup.user_args.stamp(self.cfg, ["--spec", "4"])
+        self.cfg["args"] += ["--vram-reserve-mib", "768"]
+        self.cfg_path.write_text(json.dumps(self.cfg), encoding="utf-8")
+
+        res, _ = self.update()
+        self.assertTrue(res["route_changed"], res)
+        cfg = json.loads(self.cfg_path.read_text(encoding="utf-8"))
+        self.assertEqual(cfg["args_written"], cfg["args"])
+        self.assertEqual(setup.user_args.capture(cfg), ["--spec", "4", "--vram-reserve-mib", "768"])
+
     def test_a_missing_tokenizer_file_is_named_and_v2_keeps_running(self):
         (self.raw / "chat_template.jinja").unlink()
         (self.raw / "tokenizer.json").write_bytes(b"not the published bytes")              # a mismatched one counts as missing
