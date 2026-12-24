@@ -405,7 +405,7 @@ class PreTokenizerType(unittest.TestCase):
         self.assertEqual(ST.pre_tokenizer_kind("qwen2"), "qwen2")
         self.assertEqual(ST.pre_tokenizer_kind(None), "qwen35")
         self.assertEqual(ST.pre_tokenizer_kind(""), "qwen35")
-        for p in ("deepseek3", "deepseek-v3", "deepseek-llm", "deepseek41"):
+        for p in ("deepseek3", "deepseek-v3", "deepseek-llm", "deepseek41", "joyai-llm"):
             self.assertEqual(ST.pre_tokenizer_kind(p), "deepseek3", p)
 
     def test_qwen2_and_qwen35_differ_on_combining_marks(self):
@@ -419,8 +419,12 @@ class PreTokenizerType(unittest.TestCase):
         self.assertEqual(q35, ["a\u0301", "-"])
         self.assertEqual(q2, ["a", "\u0301-"])
 
+    def test_joyai_llm_splits_digits_and_cjk_before_words(self):
+        tok = ST.Tokenizer(list("abc1234567中文def"), [], None, "joyai-llm")
+        self.assertEqual(tok._split("abc1234567中文def"), ["abc", "123", "456", "7", "中文", "def"])
+
     def test_unknown_types_are_refused_with_the_name(self):
-        for p in ("qwen3", "qwen5", "default", "gpt2", "llama-bpe", "joyai-llm", "Qwen35", " qwen35"):
+        for p in ("qwen3", "qwen5", "default", "gpt2", "llama-bpe", "joyai_llm", "joyai-llm2", "Qwen35", " qwen35"):
             with self.subTest(p):
                 self.assertIsNone(ST.pre_tokenizer_kind(p))
                 with self.assertRaises(ST.UnknownPreTokenizer) as cm:
