@@ -66,6 +66,47 @@ static int threads_test() {
     return calls == 5 ? 0 : 1;
 }
 
+static void zero_mat(ncxv::CpuMat& m, int n, int k) {
+    m.N = n;
+    m.K = k;
+    m.Kp = (k + 63) / 64 * 64;
+    m.q8 = true;
+    m.q.resize(n * m.Kp);
+    m.s.resize(n * m.Kp / 64, 1.f);
+}
+
+// One zero-weight transformer layer and one merged patch, without a model pack.
+static int cancel_test() {
+    ncxv::CpuVision v;
+    v.pool.reset(new ncxv::Pool(2));
+    v.ln_pre.resize(2048, 1.f);
+    v.pre_mm = v.ln_pre;
+    zero_mat(v.patch, 2048, 588);
+    v.layers.resize(1);
+    for (auto& layer : v.layers) {
+        layer.attn_norm = layer.ffn_norm = v.ln_pre;
+        for (auto m : {&layer.wq, &layer.wk, &layer.wv, &layer.wo}) zero_mat(*m, 2048, 2048);
+        zero_mat(layer.w1, 6144, 2048);
+        zero_mat(layer.w2, 2048, 6144);
+        zero_mat(layer.w3, 6144, 2048);
+    }
+    zero_mat(v.merger, 2048, 8192);
+    zero_mat(v.w_in, 3072, 2048);
+    zero_mat(v.w_out, 3072, 3072);
+    std::vector<float> chw(3 * 28 * 28, 1.f);
+    std::string err;
+    double ms[4]{};
+    for (int stop : {1, 2, 3}) {
+        int polls = 0;
+        std::vector<uint16_t> out{123};
+        bool ok = v.encode(chw.data(), 28, 28, out, ms, err, [&] { return ++polls == stop; });
+        if (ok || polls != stop || !err.empty() || out != std::vector<uint16_t>{123}) return 1;
+    }
+    // A later request must still be able to use the same encoder and pool.
+    std::vector<uint16_t> out;
+    return !v.encode(chw.data(), 28, 28, out, ms, err) || out != std::vector<uint16_t>(3072);
+}
+
 static int attention_test() {
     constexpr int n = 1028;
     ncxv::Pool pool(2);
@@ -88,6 +129,7 @@ static int attention_test() {
 }
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--cancel-test") return cancel_test();
     if (argc > 1 && std::string(argv[1]) == "--threads-test") return threads_test();
     if (argc > 1 && std::string(argv[1]) == "--cap-test") return cap_test();
     if (argc > 1 && std::string(argv[1]) == "--attention-test") return attention_test();

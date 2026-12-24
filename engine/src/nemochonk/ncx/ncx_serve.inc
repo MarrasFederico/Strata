@@ -669,12 +669,15 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             size_t total_new = 0;
             bool bad = false;
             for (size_t k = img_skip; k < image_paths.size(); ++k) {
+                if (stop_req()) break;
                 std::vector<float> chw;
                 int ih = 0, iw = 0, gh = 0, gw = 0;
                 std::string verr;
                 std::vector<uint16_t> emb;
                 try {
-                    if (!ncx_load_image_rgb(image_paths[k], 0, 0, chw, &ih, &iw) || !vis->encode(chw.data(), ih, iw, emb, gh, gw, verr)) {
+                    if (!ncx_load_image_rgb(image_paths[k], 0, 0, chw, &ih, &iw) ||
+                        !vis->encode(chw.data(), ih, iw, emb, gh, gw, verr, stop_req)) {
+                        if (stop_req()) break;
                         std::printf("ERR image_failed %s\n", verr.c_str());
                         bad = true;
                         break;
@@ -688,12 +691,19 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
                     bad = true;
                     break;
                 }
+                if (stop_req()) break;
                 const int nt = gh * gw;
                 total_new += (size_t)nt;
                 all.insert(all.end(), emb.begin(), emb.end());
                 new_live_imgs.push_back(NcxImgSig{req_img_h[k], req_img_b[k], nt});
             }
             if (bad) { std::fflush(stdout); continue; }
+            // No checkpoint has been restored yet. Discard local embeddings and leave the live KV alone.
+            if (stop_req()) {
+                std::printf("DONE 0 %d 0.00 0.00 stopped 0 0 0 0 0\n", (int)ids.size());
+                std::fflush(stdout);
+                continue;
+            }
             size_t n10_tail = 0;
             for (size_t i = chosen_pc; i < ids.size(); ++i) n10_tail += (ids[i] == 10);
             if (n10_tail != total_new) {

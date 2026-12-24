@@ -500,7 +500,8 @@ bool NcxVision::load(const std::string& vision_pack, bool use_gpu, std::string& 
     return true;
 }
 
-bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& out, int& grid_h, int& grid_w, std::string& err) {
+bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& out, int& grid_h, int& grid_w,
+                       std::string& err, const std::function<bool()>& stop_req) {
     err.clear();
     if (!impl) {
         err = "vision encoder not loaded";
@@ -511,7 +512,8 @@ bool NcxVision::encode(const float* chw, int h, int w, std::vector<uint16_t>& ou
         return false;
     }
     grid_h = h / 28, grid_w = w / 28;
-    return impl->gpu ? impl->g->encode(chw, h, w, out, last_ms, err) : impl->c->encode(chw, h, w, out, last_ms, err);
+    return impl->gpu ? impl->g->encode(chw, h, w, out, last_ms, err)
+                     : impl->c->encode(chw, h, w, out, last_ms, err, stop_req);
 }
 
 size_t NcxVision::vram_bytes() const {
