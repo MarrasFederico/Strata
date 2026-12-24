@@ -120,6 +120,23 @@ In Peer-Direct the primary card runs every dense layer, holds the KV cache, take
 | Thunderbolt card first, `--peer-auto 1` (swapped) | 911-1,395 / 1,728-1,739 | 103.6-119.2 |
 | M.2 card | 902-1,417 / 1,723-1,738 | 104.3-123.0 |
 
+### 4. Cold experts during prefill
+
+On NVIDIA GPUs with compute capability 8.0 or higher, `strata-nemochonk` can copy cold experts from RAM to the GPU during prefill.
+Leave `STRATA_PCIE_COLD_PREFILL` **unset** for automatic selection. Without a peer device, eligible runs print a
+`PCIe H2D probe` line at startup. Small differences in measured bandwidth near a threshold can change the decision between starts.
+
+| Measured bandwidth | When automatic staging can run |
+|---|---|
+| Below 22 GB/s | Disabled |
+| 22 to under 36 GB/s | Chunks of at least 512 tokens with at most 12 effective CPU threads |
+| 36 GB/s or more | Chunks of at least 32 tokens |
+
+To compare both paths, start separate processes with `STRATA_PCIE_COLD_PREFILL=0` to disable staging or
+`STRATA_PCIE_COLD_PREFILL=1` to request it from 32 tokens per chunk. Both overrides skip the probe, so its log line
+is absent. On a 23 GB/s link with nine CPU threads, setting 1 can also affect chunks of 32 to 511 tokens. Staging still needs eligible experts
+and space for the buffers. Unset the variable to restore automatic selection.
+
 ---
 
 ## Verification & Quality Gates

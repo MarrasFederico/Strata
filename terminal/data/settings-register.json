@@ -60053,7 +60053,7 @@
    "reads": [
     {
      "file": "engine/src/nemochonk/nc_engine.cu",
-     "line": 3821,
+     "line": 3843,
      "backend": "cuda-hip",
      "fn": "getenv"
     }
@@ -60066,7 +60066,11 @@
    "launch_files": [],
    "launch_sets": [],
    "launch_reads": [],
-   "doc_mentions": [],
+   "doc_mentions": [
+    "docs/NEMOCHONK.md:126",
+    "docs/NEMOCHONK.md:135",
+    "docs/NEMOCHONK.md:136"
+   ],
    "first_commit": "da98c6128c",
    "first_date": "2026-12-18",
    "since": "v0.2.35",
@@ -60074,7 +60078,7 @@
    "last_date": "2026-12-18",
    "status": "default",
    "owner": "",
-   "note": "NemoChonk engine: 1 (the default) streams cold host-RAM experts over PCIe during a prefill of 32 tokens or more on sm_80+; 0 turns it off.",
+   "note": "NemoChonk on CUDA sm_80+ selects cold-expert PCIe staging automatically when unset (-1). Set 0 to disable it or 1 to request it for prefill chunks of 32 tokens or more. Both overrides skip the bandwidth probe.",
    "retire_after": "",
    "retired_in": ""
   },
