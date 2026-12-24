@@ -99,3 +99,24 @@ test('a mistake in the file holds the start back with its line; a typo’d key o
     assert.equal(done.state, 'done', done.error);
   } finally { await f.cleanup(); }
 });
+
+test('NemoChonk settings flag a saved CPU override without exposing or editing hidden environment values', async () => {
+  const f = nativeFixture();
+  try {
+    await f.control.refresh(true);
+    const path = configOf(f), config = JSON.parse(readFileSync(path, 'utf8'));
+    const env = { NCX_CPU_EXPERTS: '0', OTHER: 'hidden-value' };
+    const write = (arch, env) => writeFileSync(path, JSON.stringify({ ...config, arch, env, args: ['--cpu-experts', '8'] }));
+    write('nemochonk', env);
+    const hints = await f.control.settingsHints('iq2_xs');
+    assert.match(hints.cpuExpertsOverride, /NCX_CPU_EXPERTS.*--cpu-experts/);
+    assert.doesNotMatch(hints.cpuExpertsOverride, /\b0\b|OTHER|hidden-value/);
+    assert.deepEqual(f.control.settings('iq2_xs').values.env, {});
+    f.control.save('iq2_xs', { values: { env: { STRATA_TEST: '1' } } });
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).env, { ...env, STRATA_TEST: '1' });
+    write('nemochonk', { NCX_CPU_EXPERTS_EXTRA: '0' });
+    assert.equal((await f.control.settingsHints('iq2_xs')).cpuExpertsOverride, undefined);
+    write('qwen4exp_q4_lite', env);
+    assert.equal((await f.control.settingsHints('iq2_xs')).cpuExpertsOverride, undefined);
+  } finally { await f.cleanup(); }
+});
