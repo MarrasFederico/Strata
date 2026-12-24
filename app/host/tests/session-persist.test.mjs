@@ -428,3 +428,69 @@ test('#7435: 15-30s streaming checkpoints pass durable:false and turn-end flush 
   await writer.flush();
   assert.equal(calls.at(-1).durable, true, 'turn-end flush persists durably');
 });
+
+test('in-flight checkpoint waits for fresh timer, preserves newest state, and honors durable flush', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const gates = [];
+  const calls = [];
+  const transport = {
+    async put(id, text, baseRev, opts) {
+      calls.push({ id, seq: JSON.parse(text).seq, durable: opts?.durable !== false });
+      return new Promise(resolve => gates.push(resolve));
+    },
+    async remove() {},
+  };
+  const writer = createSessionWriter({ transport, delayMs: 1_000, maxDelayMs: 5_000 });
+  const doc = (seq) => ({ id: 's1', seq, messages: [] });
+
+  writer.schedule([doc(1)]);
+  t.mock.timers.tick(1_000);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { id: 's1', seq: 1, durable: false });
+
+  writer.schedule([doc(2)]);
+  gates[0]({ rev: 1, conflict: false });
+  await settle();
+  assert.equal(calls.length, 1, 'pending state must wait for its timer after the in-flight PUT resolves');
+  assert.equal(writer.hasPending(), true);
+
+  writer.schedule([doc(3)]);
+  t.mock.timers.tick(999);
+  await settle();
+  assert.equal(calls.length, 1, 'must not write before delayMs elapses');
+  t.mock.timers.tick(1);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], { id: 's1', seq: 3, durable: false });
+
+  writer.schedule([doc(4)]);
+  const flushed = writer.flush();
+  writer.schedule([doc(5)]);
+  t.mock.timers.tick(100);
+  assert.equal(calls.length, 2, 'flush joins the running save instead of overlapping PUTs');
+  gates[1]({ rev: 2, conflict: false });
+  await settle();
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[2], { id: 's1', seq: 5, durable: true });
+  gates[2]({ rev: 3, conflict: false });
+  const result = await flushed;
+  assert.equal(result.ok, true);
+
+  writer.schedule([doc(6)]);
+  t.mock.timers.tick(999);
+  await settle();
+  assert.equal(calls.length, 3, 'fresh schedule after joined flush keeps full delay');
+  t.mock.timers.tick(1);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[3], { id: 's1', seq: 6, durable: false });
+
+  writer.schedule([doc(7)]);
+  t.mock.timers.tick(1_000);
+  assert.equal(calls.length, 4, 'an elapsed timer joins the current write');
+  gates[3]({ rev: 4, conflict: false });
+  await settle();
+  assert.deepEqual(calls[4], { id: 's1', seq: 7, durable: false });
+  gates[4]({ rev: 5, conflict: false });
+  await settle();
+  assert.equal(writer.hasPending(), false);
+});

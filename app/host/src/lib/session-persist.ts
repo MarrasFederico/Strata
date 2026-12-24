@@ -311,7 +311,6 @@ export function createSessionWriter(options: SessionWriterOptions) {
   }
 
   const flush = ({ durable = true }: { durable?: boolean } = {}): Promise<SaveResult> => {
-    if (timer !== null) { clearTimeout(timer); timer = null; }
     if (!enabled) return Promise.resolve(lastResult);
     // Nothing new, but a chat the host refused earlier: a flush tries it again.
     if (pending === null && failedIds.size) pending = lastSessions;
@@ -320,12 +319,15 @@ export function createSessionWriter(options: SessionWriterOptions) {
       let result = lastResult;
       let nextDurable = durable;
       do {
+        // A joined flush also consumes any newer schedule that arrived before this pass.
+        if (timer !== null) { clearTimeout(timer); timer = null; }
         const runDurable = nextDurable || rerunDurable;
         rerun = false;
         rerunDurable = false;
         nextDurable = false;
         result = await pass(runDurable);
-      } while (rerun || pending !== null || rerunDurable);
+        // Edits during the write have their own timer. Only another flush can bring them forward.
+      } while (rerun);
       return result;
     })().finally(() => { running = null; });
     return running;
