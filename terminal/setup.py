@@ -2402,6 +2402,11 @@ def gpu_problem(g, together=False):
     return None
 
 
+def qwen4_nvidia_available(found):
+    """Apply the Qwen4 CUDA 12 exception before the automatic Intel fallback."""
+    return any(gpu_problem(g) is None for g in found) or bool(old_gpus_opt_in(found, qwen4=True))
+
+
 def gpu_rank(g):
     """The order cards share a model in: the newest generation first (it gets the first layers and most of the
     work), then the most VRAM."""
@@ -17583,7 +17588,7 @@ def main() -> int:
             return dsv41_intel_setup(a, intel)
     if a.family in QWEN4_FAMILIES and a.backend in (None, "sycl"):
         intel = ling32_intel_cards()
-        if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
+        if a.backend == "sycl" or (intel and not qwen4_nvidia_available(gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
             a.backend = "sycl"
             return intel_control_setup(a)
     if a.backend == "sycl":                            # Intel Arc: the app / Terminal's installer mode prepares the files and writes the config; a checkout builds from source

@@ -213,6 +213,22 @@ class Install(unittest.TestCase):
         code, out, cfg, asked = install(ram, found, argv, extra=extra)
         return code, out, cfg, calls, libs
 
+    @unittest.skipIf(sys.platform == "darwin", "a Mac uses its own installer")
+    def test_qwen4_with_an_arc_display_does_not_skip_the_cuda12_cards(self):
+        arc = [{"name": "Intel Arc A310", "vram_gb": 4.0, "index": 0}]
+        argv = ["--check", "--family", "qwen4-35b-a3b"]
+        with mock.patch.object(setup, "ling32_intel_cards", return_value=arc), \
+                mock.patch.object(setup, "intel_control_setup", return_value=11):
+            for cards, flags in (([V100.copy(), card(1, "Tesla P100", 16.0, "60")], ["--gpu", "0"]), ([P40.copy()], [])):
+                with self.subTest(cards=cards, flags=flags):
+                    code, out, *_ = self.run_setup(95.0, cards, argv + flags)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn("CUDA 12:", out)
+            for cards, flags in (([V100], ["--backend", "sycl"]), ([card(0, "GTX 980", 4.0, "52")], [])):
+                with self.subTest(cards=cards, flags=flags):
+                    code, *_ = self.run_setup(95.0, cards, argv + flags)
+                    self.assertEqual(code, 11)
+
     def test_a_v100_alone_gets_the_cuda12_engine(self):
         code, out, cfg, calls, libs = self.run_setup(95.0, [V100], argv_for("qwen", "IQ3_XXS"))
         self.assertEqual(code, 0, out[-3000:])
