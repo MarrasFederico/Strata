@@ -666,6 +666,29 @@ class UnclosedTagBoundaryTest(unittest.TestCase):
         self.assertNotIn("to=test", content)
         self.assertEqual([e.call.name for e in evs if e.kind == "tool_call"], ["test"])
 
+    def test_unclosed_atem_block_cannot_take_arguments_from_the_next_channel(self):
+        tools = [{"name": "edit", "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"}, "edits": {"type": "array"}}}}]
+        header = " to=edit" + MSG
+        first = ('<atem:function_calls><atem:invoke name="edit">'
+                 '<atem:parameter name="path">a.py</atem:parameter>'
+                 '<atem:parameter name="edits">[{"line":1}]')
+        second = (first.replace("a.py", "b.py").replace('"line":1', '"line":2')
+                  + '</atem:parameter></atem:invoke></atem:function_calls>')
+        for end in ("<|eom|>", "<|eot|>"):
+            text = header + first + end + "<|start|>assistant" + header + second
+            expected = [{"path": "b.py", "edits": [{"line": 2}]}] if end == "<|eom|>" else []
+            for stream in (False, True):
+                for size in (1, 17, len(text)):
+                    with self.subTest(end=end, stream=stream, size=size):
+                        p = MuseOutputParser(tools=tools, stream_tools=stream)
+                        events = []
+                        for i in range(0, len(text), size):
+                            events += p.feed(text[i:i + size])
+                        events += p.finish("stop")
+                        self.assertEqual([e.call.arguments for e in events if e.kind == "tool_call"], expected)
+                        self.assertEqual("".join(e.text for e in events if e.kind == "content"), first)
+
     def test_tool_channel_eom_stops_before_later_reasoning_invoke(self):
         tools = [{"name": "echo", "parameters": {"type": "object", "properties": {}}}]
         text = (

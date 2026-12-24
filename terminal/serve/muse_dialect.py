@@ -688,11 +688,12 @@ class MuseDialect:
             self.buf = self.buf[i:]
             return True
         j = self._block_end(CALLS_CLOSE, len(CALLS_OPEN))
+        # A close in the next channel cannot finish this call or supply its arguments.
+        if k >= 0 and (j < 0 or k < j):
+            self._boundary_out(out, k, tag)
+            return True
         if j < 0:
-            if k >= 0 and tag == EOM:                          # unclosed wrapper ended at channel boundary
-                self._boundary_out(out, k, tag)
-                return True
-            return False                                       # half-written: waits (through EOT too: finish() flushes it)
+            return False
         body = self.buf[:j + len(CALLS_CLOSE)]
         self.buf = self.buf[j + len(CALLS_CLOSE):]
         calls = calls_in(body, self._call_type_arg())
