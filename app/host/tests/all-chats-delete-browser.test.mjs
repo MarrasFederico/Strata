@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { chromium } from 'playwright-core';
 
-test('the All chats dialog deletes any chat it lists', {skip: !process.env.STRATA_TEST_CHROME && 'set STRATA_TEST_CHROME to run browser test'}, async t => {
+test('the All chats dialog pins and deletes older chats without opening them', {skip: !process.env.STRATA_TEST_CHROME && 'set STRATA_TEST_CHROME to run browser test'}, async t => {
   const vite = await createViteServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
     server: {middlewareMode: true, hmr: false, proxy: {}},
@@ -25,7 +25,7 @@ test('the All chats dialog deletes any chat it lists', {skip: !process.env.STRAT
   await page.route('**/api/**', route => new URL(route.request().url()).pathname === '/api/workspaces'
     ? route.fulfill({json: {id: 'root', name: 'Work', path: ''}}) : route.fulfill({status: 404, json: {}}));
   await page.addInitScript(() => localStorage.setItem('strata.sessions.v1', JSON.stringify(Array.from({length: 25}, (_, i) => ({
-    id: `s${i}`, title: `Chat ${i}`, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: new Date(Date.UTC(2026, 11, 25 - i)).toISOString(), messages: [], workspace: '', tokensIn: 0, tokensOut: 0,
+    id: `s${i}`, archived: i === 22, title: `Chat ${i}`, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: new Date(Date.UTC(2026, 11, 25 - i)).toISOString(), messages: [], workspace: '', tokensIn: 0, tokensOut: 0,
   })))));
   await page.goto(`http://127.0.0.1:${server.address().port}/tests/fixtures/all-chats.html`, {timeout: 60000});   // the first load compiles the app
 
@@ -34,6 +34,24 @@ test('the All chats dialog deletes any chat it lists', {skip: !process.env.STRAT
   const remove = all.getByRole('button', {name: 'Delete Chat 24', exact: true});
   assert.equal(await remove.count(), 1, 'an older chat has a delete button');
   assert.equal(await page.locator('button button').count(), 0);
+
+  // The sidebar only shows the first 20. Pin another chat without switching away from Chat 24.
+  const pin = all.getByRole('button', {name: 'Pin Chat 23', exact: true});
+  const unpin = all.getByRole('button', {name: 'Unpin Chat 23', exact: true});
+  const firstTitle = all.locator('.recent-chat').first().locator('span').first();
+  assert.equal(await pin.count(), 1, 'an older chat has a pin button');
+  assert.equal(await all.getByRole('button', {name: 'Pin Chat 22', exact: true}).count(), 0, 'archived chats cannot be pinned here');
+  await pin.press('Enter');
+  await unpin.waitFor();
+  assert.equal(await unpin.getAttribute('aria-pressed'), 'true');
+  assert.equal(await firstTitle.textContent(), 'Chat 23');
+  assert.equal(await page.locator('.navsession__title').first().textContent(), 'Chat 23');
+  assert.equal(await page.locator('output').textContent(), 's24');
+  await unpin.click();
+  await pin.waitFor();
+  assert.equal(await pin.getAttribute('aria-pressed'), 'false');
+  assert.equal(await firstTitle.textContent(), 'Chat 0');
+  assert.equal(await page.locator('.navsession__title').first().textContent(), 'Chat 0');
 
   // Escape closes the question only, and the keyboard goes back to the row it came from.
   await remove.press('Enter');
