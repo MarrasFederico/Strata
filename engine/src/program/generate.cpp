@@ -227,6 +227,9 @@ using DraftReady = DraftControl::Readiness;
 #include "strata/core/progress.hpp"
 #include "strata/core/stream_watch.hpp"
 #include "strata/core/gpu_pause_time.hpp"
+#if defined(__linux__) && (defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906))
+#include "strata/core/pcie_link_report.hpp"
+#endif
 #include "strata/core/vram_request_notice.hpp"
 #include "strata/core/device.hpp"
 #include "strata/core/emulate.hpp"
@@ -319,6 +322,7 @@ void dense_take_back();
 #include <iostream>
 #include <functional>
 #include <future>
+#include <system_error>
 #include <thread>
 #include <atomic>
 #include <condition_variable>
@@ -2493,7 +2497,7 @@ static void print(std::FILE* f) {
 }  // namespace stall_stacks
 #endif
 
-void stall_report(std::FILE* f, uint64_t layers_during) {
+void stall_report(std::FILE* f, uint64_t layers_during, [[maybe_unused]] const std::vector<std::string>& buses) {
 #if defined(_WIN32)
     const bool want_stacks = [] { const char* e = ::strata::program::RuntimeConfig::value("STRATA_STALL_STACKS"); return e != nullptr && e[0] == '1'; }();
     if (want_stacks) stall_stacks::collect();   // first: the stacks as they were when the stall was noticed
@@ -2503,6 +2507,20 @@ void stall_report(std::FILE* f, uint64_t layers_during) {
                     "last finished step (0 = stopped, more = slow)\n", STRATA_VERSION, stage_text().c_str(),
                  (long long) ((strata::core::progress_now_ms() - p.since_ms.load()) / 1000),
                  (unsigned long long) layers_during);
+#if defined(__linux__) && (defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906))
+    // Reading PCI configuration can itself stall. Sample alongside the existing two
+    // passes so the watchdog never waits for the link before it can abort.
+    if (!buses.empty()) {
+        try {
+            std::thread([buses] {
+                for (const auto& bus : buses) {
+                    const auto line = strata::core::pcie_link_line(bus);
+                    if (!line.empty()) std::fprintf(stderr, "  %s\n", line.c_str());
+                }
+            }).detach();
+        } catch (const std::system_error&) {}   // no thread available: continue with the usual report
+    }
+#endif
     if (const int64_t vf = g_req_vram_free_mib.load(); vf >= 0) {
         std::fprintf(f, "  VRAM free when this request began: %lld MiB%s\n", (long long) vf,
                      vf >= kVramSafeMib ? "" : " - LOW: a card this full can page GPU memory to system RAM (decode "
@@ -5965,7 +5983,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "strata generate: layer split across %zu GPUs: CUDA0, then CUDA%s (split %s)\n",
                      split_devs.size() + 1, devs.c_str(), o.layer_split.c_str());
     }
-#if defined(STRATA_USE_HIP)
+    std::vector<std::string> stall_buses;
+#if defined(STRATA_USE_HIP) || (defined(__linux__) && defined(STRATA_HIP_GFX906))
     {
         // every GPU this run uses must be an architecture the binary has code for (a gfx1100 build on a gfx1201
         // card would otherwise fail later with "invalid device function")
@@ -5974,10 +5993,24 @@ int main(int argc, char** argv) {
         for (int r = 0; r < 3; ++r)
             if (o.expert_cache_remote[(size_t) r] > 0) used.push_back(remote_dev[r]);
         for (const int d : used) {
+#if defined(STRATA_USE_HIP)
             if (const std::string why = strata::core::gpu_arch_problem(d); !why.empty()) {
                 std::fprintf(stderr, "strata generate: %s\n", why.c_str());
                 return 1;
             }
+#endif
+#if defined(__linux__)
+            // Resolve ordinals before starting the watchdog. A stalled driver may no longer answer.
+            char bus[32] = {};
+            if (cudaDeviceGetPCIBusId(bus, (int) sizeof(bus), d) != cudaSuccess) {
+                (void) cudaGetLastError();
+                continue;
+            }
+            bus[sizeof(bus) - 1] = '\0';
+            const auto bdf = strata::core::normalize_pcie_bdf(bus);
+            if (!bdf.empty() && std::find(stall_buses.begin(), stall_buses.end(), bdf) == stall_buses.end())
+                stall_buses.push_back(bdf);
+#endif
         }
     }
 #endif
@@ -21886,7 +21919,7 @@ int main(int argc, char** argv) {
                              wio_bad ? (ws_bad ? " and STRATA_WATCHDOG_IO_S" : "STRATA_WATCHDOG_IO_S") : "", ws_bad ? 60 : io_limit,
                              ws_bad && wio_bad ? " (and 10 x that for the file tier)" : "");
             if (limit > 0)
-                std::thread([limit, io_limit] {
+                std::thread([limit, io_limit, stall_buses] {
                     strata::platform::name_this_thread("strata-watchdog");
                     strata::aux_cpus::pin_current_thread();
                     strata::core::Progress& p = strata::core::progress();
@@ -21927,7 +21960,7 @@ int main(int argc, char** argv) {
                                      (long long) std::chrono::duration_cast<std::chrono::seconds>(now - since).count(), stage_text().c_str(),
                                      launch_blocking() ? "; CUDA_LAUNCH_BLOCKING=1 is set, and no verify window can "
                                                          "finish with it (#1341)" : "");
-                        stall_report(stderr, p.ticks.load() - ticks_at);
+                        stall_report(stderr, p.ticks.load() - ticks_at, stall_buses);
                         strata::core::release_gpu_waits(stderr);   // #267: no spin kernel outlives the process
                         std::fflush(stderr);
                         std::abort();
@@ -37864,7 +37897,7 @@ int main(int argc, char** argv) {
         if (const char* sw = ::strata::program::RuntimeConfig::value("STRATA_SPEC_WATCH"); sw != nullptr && std::atoi(sw) > 0) {
             const int limit = std::atoi(sw);
             strata::core::progress().busy.store(true);
-            std::thread([limit] {
+            std::thread([limit, stall_buses] {
                 strata::core::Progress& pr = strata::core::progress();
                 uint64_t last = pr.beats.load(), ticks_at = pr.ticks.load();
                 auto since = std::chrono::steady_clock::now();
@@ -37875,7 +37908,7 @@ int main(int argc, char** argv) {
                     if (b != last) { last = b; ticks_at = pr.ticks.load(); since = now; continue; }
                     if (now - since < std::chrono::seconds(limit)) continue;
                     std::fprintf(stderr, "strata generate: no progress for %d s (%s)\n", limit, stage_text().c_str());
-                    stall_report(stderr, pr.ticks.load() - ticks_at);
+                    stall_report(stderr, pr.ticks.load() - ticks_at, stall_buses);
                     strata::core::release_gpu_waits(stderr);
                     std::fflush(stderr);
                     std::abort();
