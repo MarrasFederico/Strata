@@ -186,8 +186,8 @@ def add_parsers(sp: argparse._SubParsersAction) -> list[argparse.ArgumentParser]
     g.add_argument("--thinking", type=_choice("a thinking setting", S.THINKING_MODES), metavar="on|off",
                    help="Ling-3.2-Air only (Qwen4-35B-A3B: same as --effort high | off): whether it thinks before it answers. off (the default for Ling) answers at once; on shows its thinking as reasoning_content first. "
                         "A request can still ask the other way (enable_thinking or reasoning_effort)")
-    g.add_argument("--effort", type=_effort, metavar="off|low|high|xhigh",
-                   help="Qwen4-35B-A3B only: how hard it thinks before it answers. high is the default; low and xhigh think less and more, all show the thinking as reasoning_content; off answers at once. "
+    g.add_argument("--effort", type=_effort, metavar="off|low|medium|high|xhigh",
+                   help="Qwen4-35B-A3B accepts off, low, high (default) and xhigh. Glimmer accepts low, medium, high and xhigh. With thinking on, the answer includes reasoning_content. "
                         "--thinking on means high, --thinking off means off. A request can still ask for another level (reasoning_effort)")
     g.add_argument("--loop", type=_choice("a Loop setting", S.LOOP_MODES), metavar="on|off",
                    help="Qwen4-35B-A3B only, Strata's own builds: Loop (2 steps). " + qwen4_family.LOOP_WORDS.replace("%", "%%"))
@@ -543,6 +543,8 @@ def _broken_nvidia_note(comp) -> str | None:
 def apply_defaults(s: S.LaunchSettings, catalog) -> tuple[S.LaunchSettings, list[S.Notice]]:
     """Fill what was left open with the recommendation for this computer, and collect warnings (never errors for a bad fit)."""
     notices: list[S.Notice] = []
+    if s.family == S.QWEN4_FAMILY and s.effort and qwen4_family.effort_of(s.effort) is None:
+        raise ValueError(f"--effort {s.effort} is not available for Qwen4-35B-A3B. Choose one of: {', '.join(qwen4_family.EFFORTS)}.")
     comp = catalog.computer()
     hw = comp.raw
     if S.is_hy4_gguf(s):

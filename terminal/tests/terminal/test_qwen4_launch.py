@@ -530,8 +530,23 @@ class Flags(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_medium_effort_is_checked_after_the_model_is_known(self):
+        from tests.terminal.launch_support import Home, catalog
+
+        with Home():
+            cat = catalog()
+            for word in ("medium", "med"):
+                args = self.parse("--family", FAM, "--model", "Balanced", "--effort", word)
+                s, _ = C.settings_from_args(args, cat)
+                with self.assertRaisesRegex(ValueError, "--effort medium.*Qwen4"):
+                    C.apply_defaults(s, cat)
+                args = self.parse("--family", "glimmer", "--effort", word)
+                s, _ = C.settings_from_args(args, cat)
+                s, _ = C.apply_defaults(s, cat)
+                self.assertEqual(s.effort, "medium")
+
     def test_bad_values_are_refused_in_plain_words(self):
-        for argv in (("--effort", "medium"), ("--effort", "lots"), ("--loop", "maybe"), ("--ple", "q5")):
+        for argv in (("--effort", "lots"), ("--loop", "maybe"), ("--ple", "q5")):
             with self.assertRaises(SystemExit):
                 with mock.patch("sys.stderr"):
                     self.parse(*argv)
