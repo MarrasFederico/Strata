@@ -26,6 +26,7 @@ import { PREVIEW_EXAMPLES, type PreviewArtifact } from './artifacts';
 import { lifecyclePolicy } from './lifecycle';
 import { newestServingState } from './serving-state';
 import { photoData, uploadChatPhotos, photoHistorySlots, pendingChatPhotos, takeChatPhotos, deleteStoredChatPhotos, dropChatPhotoQueue } from './chat-photos';
+import { dropChatAttachments } from './chat-attachments';
 import { readHistoryPictures, lostPicturesNote } from './history-pictures';
 import { applyNativeEvent, nativeState } from './native';
 import { pictureStatus } from './pictures';
@@ -1640,6 +1641,7 @@ export async function applyChatChange(id: string, rev: number | null, deleted: b
     const damaged = state.damagedChats.includes(id) ? state.damagedChats.filter(d => d !== id) : null;
     if (here && !liveTurns.has(id) && !sessionWriter.dirty(here)) {
       sessionWriter.forget(id);
+      dropChatAttachments(id);
       set({ sessions: state.sessions.filter(s => s.id !== id), ...(state.activeSession === id ? { activeSession: null } : {}), ...(damaged ? { damagedChats: damaged } : {}) });
     } else if (damaged) set({ damagedChats: damaged });
     return;
@@ -1794,6 +1796,7 @@ export function deleteSession(id: string) {
   if (hasActiveBrowserView(id)) void closeBrowserSession(id);
   else forgetBrowserView(id);
   dropChatPhotoQueue(id);
+  dropChatAttachments(id);
   if (removed) {
     const keptPhotoIds = new Set(sessions.flatMap(s => s.messages.flatMap(m => (m.photos ?? []).map(p => p.id))));
     const orphanPhotoIds = removed.messages.flatMap(m => (m.photos ?? []).map(p => p.id)).filter(pid => !keptPhotoIds.has(pid));

@@ -24,6 +24,7 @@ import { DEFAULT_PREVIEW_FRACTION, PREVIEW_SPLIT_KEY, previewWidth } from '../li
 import { ComposerControls } from '../components/ComposerControls';
 import { ChatPhotos } from '../components/ChatPhotos';
 import { useChatPhotos, removeChatPhoto } from '../lib/chat-photos';
+import { addChatAttachment, removeChatAttachments, useChatAttachments, type ComposerAttachment } from '../lib/chat-attachments';
 import { nativeState, useNative } from '../lib/native';
 import { COMPACT_FILES_FROM, fileAction, mainResult, previewOf } from '../lib/deliverables';
 import { noModelNotice } from '../lib/no-model';
@@ -600,9 +601,10 @@ export function ChatScreen() {
                 const sent = queuedPhotos.length ? Promise.resolve(false) : steerMessage(id, out);
                 void sent.then(delivered => {
                     if (!delivered) parkMessage(id, out);
+                    actions.clearAttachments();
                     if (sessionStorage.getItem(key) === rawDraft || actions.getDraft() === rawDraft) {
                         sessionStorage.removeItem(key);
-                        if (getState().activeSession === id) { actions.setDraft(''); actions.clearAttachments(); }
+                        if (getState().activeSession === id) actions.setDraft('');
                     }
                     if (getState().quotes[id] === quotes) clearQuotes(id);
                 }, error => {
@@ -798,12 +800,6 @@ interface ComposerHandle {
     setDraft(value: string): void;
     getDraft(): string;
 }
-interface ComposerAttachment {
-    id: string;
-    name: string;
-    kind: 'text' | 'pdf';
-    content?: string;
-}
 function Composer({ composerRef, loaded, streaming, onSubmit, onKey, session, onPreview, textareaRef, }: {
     composerRef: React.RefObject<ComposerHandle | null>;
     loaded: boolean;
@@ -826,9 +822,8 @@ function Composer({ composerRef, loaded, streaming, onSubmit, onKey, session, on
     const [draft, setDraftState] = useState(() => readSavedDraft(draftKey));
     const draftRef = useRef(draft);
     draftRef.current = draft;
-    const [attachedFiles, setAttachedFiles] = useState<ComposerAttachment[]>([]);
-    const attachedRef = useRef(attachedFiles);
-    attachedRef.current = attachedFiles;
+    const sessionId = session?.id ?? null;
+    const attachedFiles = useChatAttachments(sessionId);
     const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const resizeFrame = useRef(0);
     const scheduleResize = useCallback(() => {
@@ -857,7 +852,6 @@ function Composer({ composerRef, loaded, streaming, onSubmit, onKey, session, on
     }, [textareaRef]);
     useEffect(() => {
         setDraftState(readSavedDraft(draftKey));
-        setAttachedFiles([]);
         scheduleResize();
         return () => {
             if (persistTimer.current) {
@@ -902,8 +896,16 @@ function Composer({ composerRef, loaded, streaming, onSubmit, onKey, session, on
         return () => { if (composerRef.current === actionsRef.current) composerRef.current = null; };
     }, [composerRef, setDraft]);
     const clearDraft = useCallback(() => setDraft(''), [setDraft]);
-    const clearAttachments = useCallback(() => setAttachedFiles([]), []);
-    const handleSend = useCallback(() => onSubmit(draftRef.current, { ...actionsRef.current, clearAttachments }, attachedRef.current), [onSubmit, clearAttachments]);
+    const attach = useCallback((file: Omit<ComposerAttachment, 'id'>) => {
+        if (sessionId && !getState().sessions.some(s => s.id === sessionId)) return;
+        addChatAttachment(sessionId, { id: crypto.randomUUID(), ...file });
+        if (getState().activeSession === sessionId) requestAnimationFrame(() => textareaRef.current?.focus());
+    }, [sessionId, textareaRef]);
+    const handleSend = useCallback(() => {
+        // Steering may finish after a switch or another upload. Only consume the files sent.
+        const clearAttachments = () => removeChatAttachments(sessionId, attachedFiles.map(file => file.id));
+        onSubmit(draftRef.current, { ...actionsRef.current, clearAttachments }, attachedFiles);
+    }, [onSubmit, attachedFiles, sessionId]);
     const photos = useChatPhotos(session?.id), nativeReady = useNative(n => !!n?.instances.some(i => i.status === 'ready'));
     const defaultMode = useStore(s => s.chatDefaults.mode);
     const chatMode = session?.preferences?.mode ?? defaultMode;
@@ -973,7 +975,7 @@ function Composer({ composerRef, loaded, streaming, onSubmit, onKey, session, on
           {tr(quoteList.length ? <div className="quotes">{tr(quoteList.map(q => <div className="quote" key={q.id}><button type="button" className="quote__body" title={tr("Go to the quoted message")} onClick={() => document.querySelector(`[data-message-id="${CSS.escape(q.messageId)}"]`)?.scrollIntoView({ block: 'center', behavior: scrollBehavior() })}><span className="xs muted">{tr(q.role === 'user' ? "Quoting you" : "Quoting the assistant")}</span><span className="quote__text">{cleanQuotePreview(q.text) || q.text}</span></button><IconBtn name="x" size={14} title={tr("Remove this quote")} onClick={() => removeQuote(session!.id, q.id)}/></div>))}</div> : null)}
           {tr(parkedList.length ? <div className="parked" role="status">{tr(parkedList.map((text, i) => <div className="parked__item" key={`${i}-${text}`}><span className="xs muted">{tr("Waiting to send")}</span><span className="parked__text" title={text}>{text}</span><IconBtn name="x" size={14} title={tr("Take back")} onClick={() => { const back = takeParked(session!.id, i); if (back !== undefined && !draftRef.current.trim()) setDraft(back); }}/></div>))}</div> : null)}
           <div className="st-composer" data-awaiting-answer={awaitingQuestion || undefined}>
-          {tr(attachedFiles.length ? <div className="composer-attachments">{tr(attachedFiles.map(a => <div key={a.id} className="composer-att">{a.content ? <button type="button" className="composer-att__btn" onClick={() => onPreview({ id: a.id, kind: 'markdown', title: a.name, content: a.content! })}><Icon name="file" size={14}/><span>{a.name}</span></button> : <span className="composer-att__btn"><Icon name="file" size={14}/><span>{a.name}</span></span>}<IconBtn name="x" size={12} title={tr("Remove {0}", [a.name])} onClick={() => setAttachedFiles(prev => prev.filter(x => x.id !== a.id))}/></div>))}</div> : null)}
+          {tr(attachedFiles.length ? <div className="composer-attachments">{tr(attachedFiles.map(a => <div key={a.id} className="composer-att">{a.content ? <button type="button" className="composer-att__btn" onClick={() => onPreview({ id: a.id, kind: 'markdown', title: a.name, content: a.content! })}><Icon name="file" size={14}/><span>{a.name}</span></button> : <span className="composer-att__btn"><Icon name="file" size={14}/><span>{a.name}</span></span>}<IconBtn name="x" size={12} title={tr("Remove {0}", [a.name])} onClick={() => removeChatAttachments(sessionId, [a.id])}/></div>))}</div> : null)}
           {tr(photos.length ? <ChatPhotos photos={photos} onRemove={id => removeChatPhoto(id, session?.id)}/> : null)}
           <textarea ref={textareaRef} rows={1} value={draft} disabled={awaitingQuestion} aria-label={tr("Message Strata")} placeholder={tr(awaitingQuestion ? 'Answer the question above to continue…' : canChat ? 'Message Strata…' : 'Load a model to start chatting…')} onFocus={() => setSlashDismissed(false)} onBlur={() => { ime.current.reset(); if (draftRef.current && !draftRef.current.trim()) setDraft(''); }} onCompositionStart={() => ime.current.compositionStart()} onCompositionEnd={(e) => ime.current.compositionEnd(e.timeStamp)} onPaste={(e) => {
             // A picture on the clipboard (a screenshot, a copied image) is attached like a dropped file; text pastes as usual.
@@ -1028,7 +1030,7 @@ function Composer({ composerRef, loaded, streaming, onSubmit, onKey, session, on
             }
         }}/>
           <div className="st-composer__bar">
-            <ComposerControls draft={draft} onDraft={setDraft} session={session} onPreview={onPreview} streaming={streaming} onSlash={() => { setSlashDismissed(false); setSlashOpen(true); requestAnimationFrame(() => textareaRef.current?.focus()); }} onError={setFileError} onAttach={(name, text) => { setAttachedFiles(prev => [...prev, { id: crypto.randomUUID(), name, kind: 'text', content: text }]); requestAnimationFrame(() => textareaRef.current?.focus()); }} onAttachFile={(file) => { setAttachedFiles(prev => [...prev, { id: crypto.randomUUID(), ...file }]); requestAnimationFrame(() => textareaRef.current?.focus()); }}/>
+            <ComposerControls draft={draft} onDraft={setDraft} session={session} onPreview={onPreview} streaming={streaming} onSlash={() => { setSlashDismissed(false); setSlashOpen(true); requestAnimationFrame(() => textareaRef.current?.focus()); }} onError={setFileError} onAttach={(name, text) => attach({ name, kind: 'text', content: text })} onAttachFile={attach}/>
             {streaming ? <>
               {whileBusy !== 'wait' && (!!draft.trim() || !!attachedFiles.length) && <button type="button" className="composer-send" aria-label={tr("Send")} title={tr("Send")} onClick={handleSend}><Icon name="arrow-up" size={17}/></button>}
               <button type="button" className="composer-stop" aria-label={tr("Stop")} title={tr("Stop")} onClick={stopStreaming}><Icon name="stop" size={14}/></button>
