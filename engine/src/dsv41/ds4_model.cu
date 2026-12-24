@@ -225,9 +225,21 @@ std::vector<std::vector<os::Core>> node_threads() {
 // anonymous memory on one NUMA node (node < 0: wherever the first touch puts it), transparent huge pages
 void* node_map(size_t bytes, int node, int n_nodes) { return os::anon_alloc(bytes, node, n_nodes); }
 void pin_self(int cpu) { os::pin_self(cpu); }
+struct StoreRamLimit {
+    uint64_t host = ~uint64_t{0};
+    const char* source = nullptr;
+    uint64_t limit = 0;
+    double ctx_gb = 0.0;
+    double room_gb(uint64_t bytes) const {
+        if (bytes == ~uint64_t{0}) return 0.0;
+        const double room = (double) bytes / 1e9 - 12.0 - ctx_gb;
+        return room >= 4.0 ? room : 0.0;
+    }
+};
 // the RAM this process can still get: MemAvailable, and below it the tightest cgroup v2 limit on the way to the root
 // (its limit less what is charged, the page cache counted as free: the kernel takes it back); ~0: not known
-uint64_t ram_avail() {
+uint64_t ram_avail(StoreRamLimit* bound = nullptr) {
+    if (bound) *bound = {};
 #if defined(_WIN32)
     return os::ram_avail();
 #endif
@@ -241,6 +253,16 @@ uint64_t ram_avail() {
             mi.ignore(64, '\n');
         }
     }
+    if (bound) bound->host = avail;
+    auto tighten = [&](uint64_t lim, uint64_t used, const char* source) {
+        const uint64_t room = lim > used ? lim - used : 0;
+        if (room >= avail) return;
+        avail = room;
+        if (bound) {
+            bound->source = source;
+            bound->limit = lim;
+        }
+    };
     std::string cg = read_file("/proc/self/cgroup");   // "0::/user.slice/..."
     const size_t at = cg.find("0::");
     if (at != std::string::npos) {
@@ -259,7 +281,7 @@ uint64_t ram_avail() {
                 while (st >> k >> v)
                     if (k == "file") file = v;
                 const uint64_t used = cur > file ? cur - file : 0;
-                avail = std::min(avail, lim > used ? lim - used : 0);
+                tighten(lim, used, "memory.max");
             }
             if (cg.empty() || cg == "/") break;
             const size_t sl = cg.rfind('/');
@@ -280,7 +302,7 @@ uint64_t ram_avail() {
             while (st >> k >> v)
                 if (k == "cache" || k == "total_cache") cache = std::max(cache, v);
             const uint64_t used = cur > cache ? cur - cache : 0;
-            avail = std::min(avail, lim > used ? lim - used : 0);
+            tighten(lim, used, "memory.limit_in_bytes");
         }
     }
     return avail;
@@ -6848,6 +6870,7 @@ struct Model::Impl {
         const double lane = exp_b * (1.0 - std::min(1.0, share));
         return copy_all_fits(lane, avail, (double) kRamMargin, commit_room());   // (Windows: the commit room too, not only the free RAM)
     }
+    mutable StoreRamLimit store_limit_;
     mutable bool auto_copy_all = false;   // (set by store_gb(): the auto size is the CPU lane's experts copied in, no demand store)
     double store_cap_gb() const {
         double b = 0;
@@ -6865,10 +6888,10 @@ struct Model::Impl {
             auto_copy_all = true;                       // (copy_experts), the demand store would only be a second, smaller copy of them
             gb = 0.0;
         } else if (gb < 0.0) {   // auto: the RAM free now less 12 GB for the system and the owner's programs, all the experts at most
-            const uint64_t avail = ram_avail();
+            const uint64_t avail = ram_avail(&store_limit_);
             avail0_ = avail;
-            const double room = avail == ~uint64_t{0} ? 0.0 : (double) avail / 1e9 - 12.0;
-            gb = room >= 4.0 ? std::min(store_cap_gb(), room) : 0.0;
+            const double room = store_limit_.room_gb(avail);
+            gb = room > 0.0 ? std::min(store_cap_gb(), room) : 0.0;
         }
         return cached = gb;
     }
@@ -6879,7 +6902,7 @@ struct Model::Impl {
     double store_gb_now() const {
         const double gb = store_gb();
         if (gb <= 0.0 || o.ssd_cache_gb >= 0.0 || std::getenv("DS4_STORE_GB")) return gb;
-        const uint64_t avail = ram_avail();
+        const uint64_t avail = ram_avail(&store_limit_);
         if (avail == ~uint64_t{0}) return gb;
         // (the prompt buffers and the context's caches are touched after this point and, on such a machine, take RAM too: measured on
         // Strix Halo about 0.11 MB a token of context beyond 16384, a 40960 context ending 2.5 GB lower than a 16384 one)
@@ -6890,9 +6913,9 @@ struct Model::Impl {
             else (void) cudaGetLastError();
         }
         const bool uma = strata::ds4::store_gpu_shares_ram(any_integrated, avail0_, avail);
-        const double ctx_gb = uma ? 1.1e-4 * std::max(0.0, (double) o.max_context - 16384.0) : 0.0;
-        const double room = (double) avail / 1e9 - 12.0 - ctx_gb;
-        const double now = room >= 4.0 ? std::min(store_cap_gb(), room) : 0.0;
+        store_limit_.ctx_gb = uma ? 1.1e-4 * std::max(0.0, (double) o.max_context - 16384.0) : 0.0;
+        const double room = store_limit_.room_gb(avail);
+        const double now = room > 0.0 ? std::min(store_cap_gb(), room) : 0.0;
         if (now < gb)
             std::fprintf(stderr, "ds4: RAM store: %.1f GB of RAM free after the GPU's weights: store sized %.1f GB, not %.1f\n",
                          (double) avail / 1e9, now, gb);
@@ -6900,7 +6923,16 @@ struct Model::Impl {
     }
     void init_store() {
         const double gb = store_gb_now();
-        if (gb <= 0.0 || L.empty() || L[0].lay.fmt != gg::kFmtMXFP4 || !file_experts) return;
+        if (L.empty() || L[0].lay.fmt != gg::kFmtMXFP4 || !file_experts) return;
+        if (gb <= 0.0) {
+            // Report only a limit that ruled out the store on a host with enough room for it.
+            if (store_limit_.source && store_limit_.room_gb(store_limit_.host) > 0.0 && !copy_mode && !ram_tier &&
+                std::any_of(L.begin(), L.end(), [&](const Layer& l) { return l.il < g.nl && l.n_vram < l.n_exp; }))
+                std::fprintf(stderr, "ds4: warning: cgroup %s (%.1f GB limit) disabled the automatic RAM store; "
+                                     "reading experts from the model files on demand can slow decode\n",
+                             store_limit_.source, (double) store_limit_.limit / 1e9);
+            return;
+        }
         if (o.ssd_cache_gb < 0.0 && !std::getenv("DS4_STORE_GB")) {   // (the auto size: say when it holds less than the CPU lane's experts)
             double exp_b = 0;
             const double share = gpu_expert_share(&exp_b), lane_gb = exp_b * (1.0 - std::min(1.0, share)) / 1e9;
