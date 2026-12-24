@@ -374,7 +374,8 @@ public:
     // Stack Q8_0 K and V rows into a single contiguous GPU allocation with non-owning offset views.
     void load_kv_stacked_or_split(const GgufReader& gm, const std::string& k_name, const std::string& v_name,
                                   int dev, int expected_in, int expected_out,
-                                  GpuMatrix& out_wk, GpuMatrix& out_wv, GpuMatrix& out_wkv) {
+                                  GpuMatrix& out_wk, GpuMatrix& out_wv, GpuMatrix& out_wkv,
+                                  size_t max_pack_elems, const GlimmerLoadOptions& opts) {
         size_t k_shard = 0, v_shard = 0;
         const GgufTensorInfo* k_ti = gm.find_tensor(k_name, &k_shard);
         const GgufTensorInfo* v_ti = gm.find_tensor(v_name, &v_shard);
@@ -427,22 +428,28 @@ public:
         }
 
         out_wkv = GpuMatrix{};
-        out_wk = load_mat(gm, k_name, dev, expected_in, expected_out);
-        out_wv = load_mat(gm, v_name, dev, expected_in, expected_out);
+        out_wk = load_mat(gm, k_name, dev, expected_in, expected_out, true, max_pack_elems,
+                          opts.pack_q4k_sm70, opts.tiles70_sm70);
+        out_wv = load_mat(gm, v_name, dev, expected_in, expected_out, true, max_pack_elems,
+                          opts.pack_q4k_sm70, opts.tiles70_sm70);
     }
 
     // Slice FFN gate/up/down along 256-channel intermediate boundaries before GPU upload.
     void load_ffn_sliced(const GgufReader& gm, int layer_idx, int dev,
-                         int n_embd, int n_ff, int cpu_groups, GlimmerLayerWeights& lw) {
+                         int n_embd, int n_ff, int cpu_groups, GlimmerLayerWeights& lw,
+                         size_t max_pack_elems, const GlimmerLoadOptions& opts) {
         const std::string p = "blk." + std::to_string(layer_idx) + ".";
         const std::string g_name = p + "ffn_gate.weight";
         const std::string u_name = p + "ffn_up.weight";
         const std::string d_name = p + "ffn_down.weight";
 
         if (cpu_groups <= 0) {
-            lw.wffn_gate = load_mat(gm, g_name, dev, n_embd, n_ff);
-            lw.wffn_up   = load_mat(gm, u_name, dev, n_embd, n_ff);
-            lw.wffn_down = load_mat(gm, d_name, dev, n_ff, n_embd);
+            lw.wffn_gate = load_mat(gm, g_name, dev, n_embd, n_ff, true, max_pack_elems,
+                                    opts.pack_q4k_sm70, opts.tiles70_sm70);
+            lw.wffn_up   = load_mat(gm, u_name, dev, n_embd, n_ff, true, max_pack_elems,
+                                    opts.pack_q4k_sm70, opts.tiles70_sm70);
+            lw.wffn_down = load_mat(gm, d_name, dev, n_ff, n_embd, true, max_pack_elems,
+                                    opts.pack_q4k_sm70, opts.tiles70_sm70);
             lw.host_ffn = HostFfnLayer{};
             return;
         }
@@ -800,13 +807,15 @@ public:
             lw.wq             = load_mat(gm, p + "attn_q.weight", dev, cfg.n_embd, q_dim, true, max_pack_elems,
                                          opts.pack_q4k_sm70, opts.tiles70_sm70);
             load_kv_stacked_or_split(gm, p + "attn_k.weight", p + "attn_v.weight",
-                                     dev, cfg.n_embd, kv_dim, lw.wk, lw.wv, lw.wkv);
+                                     dev, cfg.n_embd, kv_dim, lw.wk, lw.wv, lw.wkv,
+                                     max_pack_elems, opts);
             lw.wgate          = load_mat(gm, p + "attn_gate.weight", dev, cfg.n_embd, q_dim, true, max_pack_elems,
                                          opts.pack_q4k_sm70, opts.tiles70_sm70);
             lw.wo             = load_mat(gm, p + "attn_output.weight", dev, q_dim, cfg.n_embd, true, max_pack_elems,
                                          opts.pack_q4k_sm70, opts.tiles70_sm70);
             const int cpu_grp = (l < 52) ? opts.cpu_ffn_groups[l] : 0;
-            load_ffn_sliced(gm, l, dev, cfg.n_embd, cfg.n_ff, cpu_grp, lw);
+            load_ffn_sliced(gm, l, dev, cfg.n_embd, cfg.n_ff, cpu_grp, lw,
+                            max_pack_elems, opts);
         }
 
         output_norm = load_vec(gm, "output_norm.weight", tail_dev);
