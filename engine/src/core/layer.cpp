@@ -796,12 +796,22 @@ bool kv_lazy_register(uint8_t* p, uint64_t n) {
         }
     }
 #endif
-    void* dp = nullptr;
-    if (cudaHostRegister(p, static_cast<size_t>(n), cudaHostRegisterPortable | cudaHostRegisterMapped) != cudaSuccess) {
+    const auto reg = cudaHostRegister(p, static_cast<size_t>(n), cudaHostRegisterPortable | cudaHostRegisterMapped);
+    if (reg != cudaSuccess) {
+        std::fprintf(stderr, "strata: KV streaming: host registration of %llu bytes failed: %s (%d)\n",
+                     static_cast<unsigned long long>(n), cudaGetErrorString(reg), static_cast<int>(reg));
         (void) cudaGetLastError();
         return false;
     }
-    if (cudaHostGetDevicePointer(&dp, p, 0) != cudaSuccess || dp != static_cast<void*>(p)) {
+    void* dp = nullptr;
+    const auto lookup = cudaHostGetDevicePointer(&dp, p, 0);
+    if (lookup != cudaSuccess || dp != static_cast<void*>(p)) {
+        if (lookup != cudaSuccess)
+            std::fprintf(stderr, "strata: KV streaming: device pointer lookup for %llu bytes failed: %s (%d)\n",
+                         static_cast<unsigned long long>(n), cudaGetErrorString(lookup), static_cast<int>(lookup));
+        else
+            std::fprintf(stderr, "strata: KV streaming: the %llu-byte host range maps to a different device address\n",
+                         static_cast<unsigned long long>(n));
         (void) cudaGetLastError();
         (void) cudaHostUnregister(p);
         return false;
