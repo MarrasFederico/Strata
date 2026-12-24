@@ -1,6 +1,7 @@
 """Unit and integration tests for opt-in OpenCC Simplified<->Traditional streaming filter and tool-arg display filter."""
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import sys
@@ -149,9 +150,46 @@ class OpenCCStreamFilterTests(unittest.TestCase):
         self.assertEqual(filt.notify_tag("<tool_call>"), "實驗")
         self.assertEqual(filt.flush(), "")
 
+    def test_system_opencc_owns_the_utf8_result_until_free(self):
+        lib = mock.Mock(spec=["opencc_open", "opencc_convert_utf8", "opencc_convert_utf8_free", "opencc_close"])
+        lib.opencc_open.return_value = 42
+        buf = ctypes.create_string_buffer("實驗".encode())
+        ptr = ctypes.addressof(buf)
+        lib.opencc_convert_utf8.return_value = ptr
+        with mock.patch("ctypes.CDLL", return_value=lib):
+            conv = open_converter("s2tw")
+        lib.opencc_open.assert_called_once_with(_resolve_config_spec("s2tw").encode())
+        self.assertIs(lib.opencc_convert_utf8.restype, ctypes.c_void_p)
+        self.assertEqual(conv.convert("实验"), "實驗")
+        lib.opencc_convert_utf8.assert_called_once_with(42, "实验".encode(), 6)
+        lib.opencc_convert_utf8_free.assert_called_once_with(ptr)
+        lib.opencc_convert_utf8.return_value = None
+        self.assertEqual(conv.convert("实验"), "实验")
+        lib.opencc_convert_utf8_free.assert_called_once_with(ptr)
+        lib.opencc_convert_utf8.return_value = ptr
+        self.assertEqual(conv.convert("实验\0实验"), "實驗\0實驗")
+        self.assertEqual(lib.opencc_convert_utf8_free.call_count, 3)
+        conv.close()
+        conv.close()
+        lib.opencc_close.assert_called_once_with(42)
+
+    def test_system_opencc_bad_config_falls_back_to_python(self):
+        lib = mock.Mock(spec=["opencc_open", "opencc_convert_utf8", "opencc_convert_utf8_free", "opencc_close"])
+        lib.opencc_open.return_value = ctypes.c_void_p(-1).value
+        package = mock.Mock()
+        package.OpenCC.return_value = mock.Mock(spec=["convert"])
+        package.OpenCC.return_value.convert.return_value = "實驗"
+        with mock.patch("ctypes.CDLL", return_value=lib), mock.patch("importlib.import_module", return_value=package):
+            conv = open_converter("s2tw")
+        lib.opencc_open.assert_called_once()
+        self.assertEqual(conv.convert("实验"), "實驗")
+        conv.close()
+        lib.opencc_close.assert_not_called()
+
     def test_config_spec_validation_and_missing_backend_raises_opencc_error(self):
         self.assertIn("s2tw", OPENCC_PRESETS)
-        self.assertEqual(_resolve_config_spec("s2tw"), "s2tw.json")
+        with mock.patch("serve.server_parts.opencc_filter._DATA_DIRS", ()):
+            self.assertEqual(_resolve_config_spec("s2tw"), "s2tw.json")
         with self.assertRaises(ValueError):
             _resolve_config_spec("")
         with self.assertRaises(ValueError):

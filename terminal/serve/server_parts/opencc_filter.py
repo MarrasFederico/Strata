@@ -70,6 +70,10 @@ def libopencc_available() -> bool:
         return False
 
 
+def _has_utf8_api(lib) -> bool:
+    return all(hasattr(lib, name) for name in ("opencc_open", "opencc_close", "opencc_convert_utf8", "opencc_convert_utf8_free"))
+
+
 def _load_library():
     explicit = os.environ.get("OPENCC_LIB", "").strip()
     names = (explicit,) if explicit else _CANDIDATE_LIBRARIES
@@ -79,17 +83,26 @@ def _load_library():
             lib = ctypes.CDLL(name)
         except OSError:
             continue
-        # Verify expected C API symbols before accepting the library.
-        if not all(hasattr(lib, sym) for sym in ("opencc_config_from_file", "opencc_convert", "opencc_config_free")):
+        if _has_utf8_api(lib):
+            lib.opencc_open.argtypes = [ctypes.c_char_p]
+            lib.opencc_open.restype = ctypes.c_void_p
+            lib.opencc_close.argtypes = [ctypes.c_void_p]
+            lib.opencc_close.restype = ctypes.c_int
+            lib.opencc_convert_utf8.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+            lib.opencc_convert_utf8.restype = ctypes.c_void_p  # keep the original pointer for opencc_convert_utf8_free
+            lib.opencc_convert_utf8_free.argtypes = [ctypes.c_void_p]
+            lib.opencc_convert_utf8_free.restype = None
+        elif all(hasattr(lib, sym) for sym in ("opencc_config_from_file", "opencc_convert", "opencc_config_free")):
+            lib.opencc_config_from_file.argtypes = [ctypes.c_char_p]
+            lib.opencc_config_from_file.restype = ctypes.c_void_p
+            lib.opencc_convert.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+            lib.opencc_convert.restype = ctypes.c_ssize_t
+            if hasattr(lib, "opencc_free"):
+                lib.opencc_free.restype = None
+            lib.opencc_config_free.argtypes = [ctypes.c_void_p]
+            lib.opencc_config_free.restype = None
+        else:
             continue
-        lib.opencc_config_from_file.argtypes = [ctypes.c_char_p]
-        lib.opencc_config_from_file.restype = ctypes.c_void_p
-        lib.opencc_convert.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
-        lib.opencc_convert.restype = ctypes.c_ssize_t
-        if hasattr(lib, "opencc_free"):
-            lib.opencc_free.restype = None
-        lib.opencc_config_free.argtypes = [ctypes.c_void_p]
-        lib.opencc_config_free.restype = None
         if data_dir and hasattr(lib, "opencc_set_data_path"):
             try:
                 lib.opencc_set_data_path(data_dir.encode("utf-8"))
@@ -142,21 +155,42 @@ class OpenCCConverter:
 
     def __init__(self, lib_or_module, config: str):
         self._lock = threading.Lock()
-        if hasattr(lib_or_module, "opencc_config_from_file"):
+        self._utf8 = _has_utf8_api(lib_or_module)
+        if self._utf8 or hasattr(lib_or_module, "opencc_config_from_file"):
             self._lib = lib_or_module
-            self._config = lib_or_module.opencc_config_from_file(config.encode("utf-8"))
-            if not self._config:
+            load = self._lib.opencc_open if self._utf8 else self._lib.opencc_config_from_file
+            self._config = load(config.encode("utf-8"))
+            if not self._config or self._config == ctypes.c_void_p(-1).value:
                 raise OpenCCError(f"libopencc could not load the config {config!r}")
             self._native = True
         else:
             self._module = lib_or_module      # a python opencc.OpenCC instance
             self._native = False
 
+    def _convert_utf8(self, text: str) -> str:
+        if not text:
+            return ""
+        source = text.encode("utf-8")
+        result = self._lib.opencc_convert_utf8(self._config, source, len(source))
+        if not result:
+            return text
+        try:
+            return ctypes.string_at(result).decode("utf-8", "replace")
+        finally:
+            self._lib.opencc_convert_utf8_free(result)
+
     def convert(self, text: str) -> str:
         if not text:
             return ""
         with self._lock:
             if self._native:
+                if self._config is None:
+                    raise OpenCCError("OpenCC converter is closed")
+                if self._utf8:
+                    # The returned C string ends at the first NUL. Keep embedded separators and the text after them.
+                    if "\0" in text:
+                        return "\0".join(self._convert_utf8(part) for part in text.split("\0"))
+                    return self._convert_utf8(text)
                 source = text.encode("utf-8")
                 buffer = ctypes.create_string_buffer(len(source) * 4 + 16)
                 written = self._lib.opencc_convert(self._config, source, buffer)
@@ -168,7 +202,10 @@ class OpenCCConverter:
     def close(self) -> None:
         with self._lock:
             if self._native and getattr(self, "_config", None):
-                self._lib.opencc_config_free(self._config)
+                if self._utf8:
+                    self._lib.opencc_close(self._config)
+                else:
+                    self._lib.opencc_config_free(self._config)
                 self._config = None
 
 
