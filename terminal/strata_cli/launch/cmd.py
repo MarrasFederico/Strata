@@ -1315,7 +1315,8 @@ def run_launch(a: argparse.Namespace) -> int:
                  + (f" --preset \"{s.name}\")" if (a.preset or a.save_preset) else ")"))
         engine_log = _engine_log_of(result.config)
         if engine_log:
-            _say(f"  {'Engine log':<14} {engine_log}   (follow it: strata logs --follow)")
+            _say(f"  {'Engine log':<14} {engine_log}")
+            _say(f"  {'Requests':<14} strata logs --follow")
         for n in result.notices:
             _say(f"[!] {n}")
         local = next((u for u in result.urls if "127.0.0.1" in u), result.urls[0] if result.urls else "")

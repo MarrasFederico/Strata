@@ -1302,9 +1302,9 @@ class FlagsCommand(unittest.TestCase):
             with mock.patch.object(Runner, "run", return_value=fake):
                 code, out, err = run_cli(["launch", "--no-tui", "--model", "q2_0"])
         self.assertEqual(code, 0, err)
-        self.assertIn("Engine log", out)
-        self.assertIn("office.engine.log", out)
-        self.assertIn("strata logs --follow", out)
+        engine_log = next(line for line in out.splitlines() if "Engine log" in line)
+        self.assertTrue(engine_log.endswith("office.engine.log"), engine_log)
+        self.assertRegex(out, r"(?m)^  Requests +strata logs --follow$")
 
     def test_run_without_screens_prints_the_address_and_saves_the_preset(self):
         fake = Result(profile="launch-office", urls=["http://127.0.0.1:8080", "http://192.168.1.5:8080"], key="sk-strata-abcdefghijkl",
