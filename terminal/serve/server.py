@@ -7916,6 +7916,7 @@ class Service:
         recovery_count, reasoning_text, repeat_coverage = 0, "", 0.0
         looped, next_loop_check = False, LOOP_CHECK_EVERY       # #728: reasoning that repeats whole passages
         loop_wrap = False       # a loop closed like the budget (no effort sentence to swap)
+        budget_wrapped = False
         raw_ids = []                                    # every generated id (STRATA_DEBUG: dump raw model text)
         admission_rejected = False                      # #3040: the engine's batch slots refused it before it read anything
         emb, self.embeddings.path = getattr(self.embeddings, "path", None), None   # this run's to delete now
@@ -8479,6 +8480,7 @@ class Service:
                                   "and no effort sentence to swap: wrapping up the thinking (reasoning_loop_recovery)",
                                   flush=True)
                         elif wrap:
+                            budget_wrapped = not raw and self.muse and bool(tools)
                             print(f"[strata] thinking budget reached ({reached} tokens): wrapping up the thinking"
                                   + (" (a thinking turn the model opened again: the answer is opened too)" if opener else "")
                                   + ((" at the end of a sentence" if landing_sentence_end(ltail) else
@@ -8503,6 +8505,14 @@ class Service:
                         prompt = prompt + seg + extra
                     if cancel.is_set():
                         finish = "cancel"
+                    elif budget_wrapped and finish == "stop" and not answered and not parser_done:
+                        # A tool or visible text may still be buffered. Settle the finish reason before recording history.
+                        for ev in cut(parser.finish("stop")):
+                            yield "event", ev
+                        parser_done = True
+                        if (not hold.calls and not hold.sent and not hold.held
+                                and (stops is None or (stops.hit is None and not stops.held))):
+                            finish = "length"
                     elif looped:
                         print(f"[strata] the thinking repeated the same passages (coverage={repeat_coverage:.3f}) at "
                               f"{n} tokens: ended as \"length\" (reasoning_loop_recovery: \"stop\" in "

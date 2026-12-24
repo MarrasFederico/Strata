@@ -368,6 +368,35 @@ class ForceEffortAndBudgetTest(unittest.TestCase):
             frontend._OFF_KWARGS.clear()
             frontend._OFF_KWARGS.update(old[2])
 
+    def test_empty_stop_after_budget_wrap_with_tools_reports_length(self):
+        import threading
+        from serve import server
+
+        tools = [{"name": "get_weather", "parameters": {"type": "object", "properties": {}}}]
+        think = " to=self" + MSG + "abc def ghi jkl " * 10
+        for cap, second, declared, sampling, finish, content in (
+            (2048, "", tools, {}, "length", ""),
+            (256, "", tools, {"thinking_budget": 12}, "length", ""),
+            (256, "ok", tools, {"thinking_budget": 12}, "stop", "ok"),
+            (256, "<", tools, {"thinking_budget": 12}, "stop", "<"),
+            (256, "", tools, {}, "stop", ""),
+            (256, "", [], {"thinking_budget": 12}, "stop", ""),
+            (256, "STOP", tools, {"thinking_budget": 12, "stop": ["STOP"]}, "stop", ""),
+            (256, "ST", tools, {"thinking_budget": 12, "stop": ["STOP"]}, "stop", "ST"),
+        ):
+            with self.subTest(cap=cap, second=second, tools=bool(declared), sampling=sampling):
+                tok = server.ByteTokenizer()
+                eng = server.MockEngine(tok, [think + "more " * 300 if cap == 2048 else think, second])
+                eng.muse_engine = True
+                svc = server.Service(eng, tok, None, model_name="muse-glimmer")
+                svc.family = "muse"
+                svc.parser_cls = MuseOutputParser
+                out = list(svc.run([1, 2], True, declared, cap, sampling, threading.Event()))
+                self.assertEqual(eng.turns, 2 if sampling or cap == 2048 else 1)
+                self.assertEqual("".join(e.text for k, e in out if k == "event" and e.kind == "content"), content)
+                self.assertEqual([v["finish"] for k, v in out if k == "done"], [finish])
+                self.assertEqual(svc.history[-1]["finish"], finish)
+
     def test_the_budget_wrap_closes_reasoning_and_opens_the_answer(self):
         p = MuseOutputParser()
         ev = p.feed(" to=self" + MSG + "thinking")
