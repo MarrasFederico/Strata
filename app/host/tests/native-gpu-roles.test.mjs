@@ -93,3 +93,46 @@ test('"Tune this model" keeps a two-card role map exactly as the person set it, 
     assert.deepEqual(started.gpu_roles, { 0: 'helper', 1: 'main' });
   } finally { await f.cleanup(); }
 });
+
+test('Muse Glimmer keeps the engine GPU count in step with the cards chosen for this load', async () => {
+  const f = nativeFixture();
+  try {
+    const path = join(f.repo, 'strata-iq2_xs.json');
+    const gguf = join(f.repo, 'Muse-Glimmer-Q8_0.gguf');
+    writeFileSync(gguf, 'GGUF');
+    const config = { ...JSON.parse(readFileSync(path)), arch: 'muse-glimmer', exe: 'component:strata-glimmer' };
+    const base = ['--model', gguf, '--ctx', '32768', '--parallel', '1'];
+    async function check(saved, args, cards, expected) {
+      const original = JSON.stringify({ ...config, ...saved });
+      writeFileSync(path, original);
+      await f.control.refresh(true);
+      const done = await load(f, args);
+      assert.equal(done.state, 'done', done.error);
+      const cfg = written(f, done);
+      assert.deepEqual(cfg.gpu, cards);
+      assert.deepEqual(cfg.args, expected);
+      assert.deepEqual(JSON.parse(readFileSync(path)).args, saved.args);
+      await f.control.unload(done.result.instanceId);
+    }
+    const dual = [...base, '--gpus', '2'];
+    await check({ args: base }, { gpuRoles: { 0: 'main', 1: 'helper' } }, [1, 0], dual);
+    await check({ args: dual }, { gpuRoles: { 0: 'helper', 1: 'main' } }, [0, 1], dual);
+    await check({ args: dual, gpu: [1, 0] }, { gpuRoles: { 0: 'main', 1: 'off' } }, 0, base);
+    await check({ args: base }, { gpus: [0, 1] }, [0, 1], dual);
+    await check({ args: dual, gpu: [0, 1] }, { gpus: [0], gpusFromRecommendation: true }, [0, 1], dual);
+    await check({ args: base, gpu: [1, 0], gpu_roles: { 0: 'main', 1: 'helper' } }, {}, [1, 0], dual);
+    await check({ args: base }, { gpuRoles: { 0: 'off', 1: 'off' } }, [], base);
+    const manual = [...base, '--gpus', '1'];
+    await check({ args: base, user_args: ['--gpus', '1'] }, { gpus: [1, 0] }, [1, 0], manual);
+    writeFileSync(path, JSON.stringify({ ...config, args: base }));
+    await f.control.refresh(true);
+    const parallel = await load(f, { gpus: [0, 1], values: { parallel: 2 } });
+    assert.equal(parallel.state, 'error');
+    assert.match(parallel.error, /one concurrent request/);
+    f.setHardware({ ram_gb: 64, gpus: [0, 1, 2].map(index => ({ index, name: 'GPU', vram_gb: 16 })) });
+    await f.control.refresh(true);
+    const three = await load(f, { gpus: [0, 1, 2] });
+    assert.equal(three.state, 'error');
+    assert.match(three.error, /at most two/);
+  } finally { await f.cleanup(); }
+});
