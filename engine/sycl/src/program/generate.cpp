@@ -12347,14 +12347,13 @@ int main(int argc, char **argv) try {
                 }
             auto parked = conversations.best(ids, req_imgs, want_cvec);
             std::optional<strata::core::SavedConversation> incoming;
-            if (parked.tokens > std::max(resume, slot_tokens)) incoming.emplace(conversations.take(parked.index));
             // The SSD tier: a conversation the RAM tier no longer holds, when it gives this prompt more than anything else
             // here does.  Read with the same limits a session file gets, so an entry this build cannot restore is refused
             // rather than loaded short.
-            if (!incoming && spill.enabled() && stages.empty() && spill_id) {
+            if (spill.enabled() && stages.empty() && spill_id) {
                 const auto sp = spill.best(ids, req_imgs, want_cvec);
-                const auto sp_entry = sp.tokens > 0 ? spill.find(sp.serial) : std::nullopt;
-                if (sp_entry && sp.tokens > std::max(resume, slot_tokens)) {
+                const auto sp_entry = sp.tokens > std::max({resume, slot_tokens, parked.tokens}) ? spill.find(sp.serial) : std::nullopt;
+                if (sp_entry) {
                     const int64_t sp_tokens = (int64_t) sp_entry->live.ids.size();
                     const uint64_t sp_bytes = sp_entry->bytes;
                     strata::core::SavedConversation image;
@@ -12397,10 +12396,13 @@ int main(int argc, char **argv) try {
                         parked = strata::core::ConversationCache::Match{SIZE_MAX, sp.tokens, sp.live, 0};
                     } else {
                         std::fprintf(stderr, "strata serve: conversation cache: could not read %lld tokens back from the SSD tier "
-                                             "(%s); the prompt is read again\n", (long long) sp_tokens, why.c_str());
+                                             "(%s)\n", (long long) sp_tokens, why.c_str());
                     }
                 }
             }
+            // Keep the RAM match until a longer SSD match has actually been read.
+            if (!incoming && parked.tokens > std::max(resume, slot_tokens))
+                incoming.emplace(conversations.take(parked.index));
             if (incoming) slot_source = -1;
             // Reject the entire image before parking/overwriting the outgoing
             // state. Invalid entries can safely fall back to its existing prefix.
