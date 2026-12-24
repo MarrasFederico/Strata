@@ -4264,6 +4264,10 @@ def gguf_dir_shards(folder: Path, fam: dict, model: str) -> list[Path]:
     if _OWN_FIRST is not None and _OWN_FIRST.parent == folder and _OWN_FIRST.is_file():
         first = _OWN_FIRST                             # a custom build: the file the person picked, even when the published file is in the same folder
     elif not first.exists():
+        if model in ("Gyro-S", "Gyro-M") and sys.platform != "darwin":   # setup on a Mac still expects an embedded table
+            local = first.with_stem(first.stem + "-noPLE")
+            if local.is_file():
+                return [local]
         found = sorted(p for p in folder.glob("*-00001-of-*.gguf") if SHARD_NAME.search(p.name))
         # (not the files of a catalog choice with the same quant name but another layout: the v3.1 UD-IQ4_XS (four shards) is not the pinned UD-IQ4_XS (three))
         other = lambda p: (c := gguf_choice(p.name)) is not None and c[1] != model and model_quant(c[1]).lower() == model_quant(model).lower()   # noqa: E731
@@ -18591,6 +18595,14 @@ def main() -> int:
                       "--ple-gguf", str(ple), *(["--embd-gguf", str(rp["embd"])] if "embd" in rp else [])]
     else:
         ple = next((s for s in shards if any(t.name == "per_layer_token_embd.weight" for t in GGUFFile(s).tensors)), None)
+        if ple is None and family == "gyro":
+            from strata_control import gyro_ple
+            explicit = _explicit_ple_gguf(a, (home() / f"strata-{tag.lower()}.json", adopted))
+            try:
+                ple = gyro_ple.separate_table(shards[0], explicit)
+            except ValueError as exc:
+                fail(str(exc))
+            check_shards([ple])
         if ple is None:
             fail("the model has no per_layer_token_embd tensor (is this a Qwen3.8-Flash-Next GGUF?)")
         # (a 4-shard file: the engine finds the PLE table's shard itself from shard 1, the measured setup)

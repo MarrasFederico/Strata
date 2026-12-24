@@ -1,14 +1,20 @@
 """The Gyro entries of setup's catalog (agentionai/Qwen3.8-Flash-Next-Gyro-GGUF): sizes, pins, the VRAM + RAM memory rule,
 never a default, and the MCP server's recommendation naming them only where nothing else fits.  Offline."""
+import json
 import pathlib
+import struct
 import sys
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import setup  # noqa: E402
 import strata_mcp as M  # noqa: E402
+import test_setup_unsloth as U  # noqa: E402
+from tools.gguf_reader import GGUFFile  # noqa: E402
+from strata_cli.launch import adopt  # noqa: E402
 
 
 def hardware(ram, vram):
@@ -91,6 +97,106 @@ class GyroCatalog(unittest.TestCase):
         swift = {x["model"]: x for x in next(f for f in table if f["family"] == "swift")["sizes"]}
         self.assertEqual(swift["IQ2_XS"]["memory_gb"], 36.5)          # 35.5 GB of experts + ~1 GB dense
         self.assertFalse(swift["IQ2_XS"]["mem_total"])
+
+
+class GyroLocalFiles(U.Base):
+    """Headers only. Use setup's offline fixture for the installer, no pack or inference."""
+    def setUp(self):
+        super().setUp()
+        self.folder = self.t / "local"
+        self.folder.mkdir()
+        self.full = self.folder / "Qwen3.8-Flash-Next-Gyro-S-TQ1_0.gguf"
+        self.native = self.folder / "Qwen3.8-Flash-Next-Gyro-S-TQ1_0-noPLE.gguf"
+        self.table = self.folder / "Qwen3.8-Flash-Next-PLE-IQ4_NL-GyroS.gguf"
+        self.header(self.native, "blk.0.attn_q.weight")
+        self.header(self.table, "per_layer_token_embd.weight")
+
+    @staticmethod
+    def header(path, *names, rows=320001536):
+        with path.open("wb") as f:
+            f.write(struct.pack("<4sIQQ", b"GGUF", 3, len(names), 0))
+            for name in names:
+                f.write(struct.pack("<Q", len(name)) + name.encode())
+                f.write(struct.pack("<IQQIQ", 2, 160, rows, 20, 0))
+
+    def install(self):
+        with mock.patch.object(U, "FakeGGUF", GGUFFile):
+            code, out, _ = self.main(["--family", "gyro", "--gguf-dir", str(self.folder), "--vision", "no", "--mtp", "off"],
+                                     family=False, m="Gyro-S", version="0.1.94")
+        self.assertEqual(code, 0, out[-600:])
+        self.assertFalse(self.downloads)
+        return json.loads((self.t / "strata-gyro-gyro-s.json").read_text())["args"]
+
+    def plan(self):
+        pack = self.t / "packs" / "gyro-gyro-s"
+        (pack / "tokenizer").mkdir(parents=True, exist_ok=True)
+        (pack / "index.txt").touch()
+        (self.t / "data" / "expert-profile.bin").touch()
+        return adopt.plan(family="gyro", model="Gyro-S", model_dir=self.folder, data_dir=self.t, src=self.t,
+                          context=8192, kv=None, model_name="Gyro-S", family_def=setup.FAMILIES["gyro"],
+                          log=self.t / "run.log", backend="hip", pack_name="gyro-gyro-s")
+
+    def check_paths(self, args, native, table):
+        for flag, path in (("--native", native), ("--ple-gguf", table)):
+            self.assertEqual(args.count(flag), 1)
+            self.assertEqual(args[args.index(flag) + 1], str(path))
+
+    @unittest.skipIf(sys.platform == "darwin", "the Mac installer has its own table selection")
+    def test_published_pair_in_setup_and_adoption(self):
+        self.check_paths(self.install(), self.native, self.table)
+        cfg, problems = self.plan()
+        self.assertFalse(problems)
+        self.check_paths(cfg["args"], self.native, self.table)
+
+    def test_embedded_table_stays_in_use(self):
+        self.header(self.full, "blk.0.attn_q.weight", "per_layer_token_embd.weight")
+        self.check_paths(self.install(), self.full, self.full)
+        self.native.unlink()
+        cfg, problems = self.plan()
+        self.assertFalse(problems)
+        self.check_paths(cfg["args"], self.full, self.full)
+
+    @unittest.skipIf(sys.platform == "darwin", "the Mac installer has its own table selection")
+    def test_configured_table_wins_over_the_sibling(self):
+        other = self.t / "chosen.gguf"
+        self.header(other, "per_layer_token_embd.weight")
+        (self.t / "strata-gyro-gyro-s.json").write_text(json.dumps({"user_args": ["--ple-gguf", str(other)]}))
+        self.check_paths(self.install(), self.native, other)
+
+    def test_the_catalog_name_can_be_a_link_to_the_same_file(self):
+        try:
+            self.full.symlink_to(self.native)
+        except OSError as exc:
+            self.skipTest(str(exc))
+        cfg, problems = self.plan()
+        self.assertFalse(problems)
+        args = cfg["args"]
+        self.assertTrue(pathlib.Path(args[args.index("--native") + 1]).samefile(self.native))
+        self.assertEqual(args[args.index("--ple-gguf") + 1], str(self.table))
+
+    def test_unreadable_model_header_does_not_name_the_model_as_the_table(self):
+        self.table.unlink()
+        self.native.write_bytes(b"GGUF")
+        self.assertIsNone(self.plan()[0])
+
+    def test_invalid_saved_table_does_not_silently_select_the_sibling(self):
+        from strata_control import gyro_ple
+        with self.assertRaisesRegex(ValueError, "--ple-gguf"):
+            gyro_ple.separate_table(self.native, self.t / "missing.gguf")
+        with self.assertRaisesRegex(ValueError, "--ple-gguf"):
+            gyro_ple.separate_table(self.native, self.native)
+
+    def test_no_guess_between_tables_or_models(self):
+        other = self.folder / "other.gguf"
+        self.header(other, "per_layer_token_embd.weight")
+        self.assertIsNone(self.plan()[0])
+        self.header(other, "blk.0.attn_q.weight", "per_layer_token_embd.weight")
+        self.assertIsNone(self.plan()[0])
+        other.unlink()
+        self.header(self.table, "per_layer_token_embd.weight", rows=10)
+        self.assertIsNone(self.plan()[0])
+        self.table.unlink()
+        self.assertIsNone(self.plan()[0])
 
 
 class GyroEngineVersionTest(unittest.TestCase):

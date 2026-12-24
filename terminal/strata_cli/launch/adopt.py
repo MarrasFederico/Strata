@@ -5,7 +5,7 @@ that this Terminal does not run. When setup says it cannot set this card up, and
 prepared before, "use model files I already have"), the run config is simple enough to write here: the same arguments setup writes for the GSQ-RCO models,
 with the engine named as the component (`component:strata-engine`). Nothing is downloaded, prepared or compiled; if a file is missing the person is told which.
 
-Only the GSQ-RCO families (qwen, swift, coder), Gyro (one GGUF with its n-gram table inside), Unsloth's sets and the models of the signed feed (strata_control/feed_models.py:
+Only the GSQ-RCO families (qwen, swift, coder), Gyro (one GGUF with an embedded or separate n-gram table), Unsloth's sets and the models of the signed feed (strata_control/feed_models.py:
 a qwen4exp model laid out like Unsloth's sets, or a model of its own shape on that shape's engine component) are adopted this way; images stay off.
 """
 
@@ -56,9 +56,15 @@ def find_shards(folder: Path) -> list[Path]:
     return []
 
 
-def find_single(folder: Path) -> list[Path]:
-    """The one model file of a Gyro folder (a single GGUF, not a picture reader); [] when there is none or several."""
+def find_single(folder: Path, *, gyro: bool = False) -> list[Path]:
+    """The one model file (not a picture reader or a separate Gyro table); [] when there is none or several."""
     files = [p for p in sorted(Path(folder).glob("*.gguf")) if not p.name.lower().startswith("mmproj")]
+    if gyro:
+        from strata_control import gyro_ple
+        from strata_cli.launch.library import same_place
+        files = [p for p in files if not gyro_ple.is_table(p)]
+        if len(files) == 2 and same_place(*files):  # a local alias under the catalog name
+            return files[:1]
     return files if len(files) == 1 else []
 
 
@@ -102,7 +108,7 @@ def _ensure_inkling_tokenizer(native: Path, folder: Path, data_dir: Path, src: P
 def model_files(folder: Path, family: str, family_def: dict | None = None) -> list[Path]:
     """The model files plan() runs: Gyro's one file; a GGUF set's shards; Inkling-2-Mini's .gguf/.strata/.safetensors; Hy4-Flash's .strata/.safetensors; a feed model's shards or single GGUF."""
     if family == "gyro":
-        return find_single(folder)
+        return find_single(folder, gyro=True)
     if family == "inkling-2-mini":
         target = Path(folder)
         if target.is_file() and target.suffix.lower() in (".gguf", ".strata"):
@@ -563,7 +569,16 @@ def plan(*, family: str, model: str, model_dir: Path, data_dir: Path, src: Path,
         profile = neutral_profile_if_other_shape(profile, shards[0], pack, GGUFFile, (lambda line: notes.append(line.strip())) if notes is not None else (lambda line: None))
     mtp = Path(data_dir) / "mtp" / "rt"
     args = ["--pack", str(pack), "--native", str(shards[0])]
-    if family != "unsloth" and not feed and (len(shards) > 1 or family == "gyro"):            # Gyro's one file holds the n-gram table too
+    if family == "gyro" and not feed:
+        from strata_control import gguf_preflight, gyro_ple
+        table = shards[0]
+        try:
+            if gyro_ple.TENSOR not in gguf_preflight.tensor_types(shards[0]):
+                table = gyro_ple.separate_table(shards[0])
+        except ValueError as exc:
+            return None, [str(exc)]
+        args += ["--ple-gguf", str(table)]
+    elif family != "unsloth" and not feed and len(shards) > 1:
         # Swift's n-gram table is in shard 1 (with layers 0-12), as setup.py finds it by tensor name; the last shard made the
         # engine stop with "per_layer_token_embd.weight is not in ...". The other two-file sets keep it in shard 2.
         args += ["--ple-gguf", str(shards[0] if family == "swift" else shards[-1])]      # (Unsloth's 3-6 shards: the engine finds the n-gram table by its tensor name, as setup.py writes the config; it is shard 2, 3 or the last one by set)
