@@ -823,6 +823,45 @@ public:
         output_weight = load_mat(gm, out_name, tail_dev, cfg.n_embd, cfg.vocab_size, true, max_pack_elems,
                                  opts.pack_q4k_sm70, opts.tiles70_sm70);
 
+        {
+            // Diagnostic only. Count target weights after upload and before loading a drafter.
+            int q4k[41] = {}, t70[41] = {};
+            int ffn_q4k = 0, ffn_t70 = 0, kv_q4k = 0, kv_t70 = 0, stacked_q8 = 0, cpu_ffn = 0;
+            auto count = [&](const GpuMatrix& m, int* fq = nullptr, int* ft = nullptr) {
+                if (!m.d_ptr || !m.owns_mem || m.bytes == 0 || m.qtype < 0 || m.qtype > 40 || !m.packed) return;
+                if (m.packed_q4k()) {
+                    ++q4k[m.qtype];
+                    if (fq) ++*fq;
+                } else {
+                    ++t70[m.qtype];
+                    if (ft) ++*ft;
+                }
+            };
+            for (const auto& lw : layers) {
+                if (lw.host_ffn.active()) ++cpu_ffn;
+                if (lw.wkv.d_ptr && lw.wkv.owns_mem && lw.wkv.bytes > 0 && lw.wkv.qtype == 8) ++stacked_q8;
+                count(lw.wq);
+                count(lw.wk, &kv_q4k, &kv_t70);
+                count(lw.wv, &kv_q4k, &kv_t70);
+                count(lw.wkv);
+                count(lw.wgate);
+                count(lw.wo);
+                count(lw.wffn_gate, &ffn_q4k, &ffn_t70);
+                count(lw.wffn_up, &ffn_q4k, &ffn_t70);
+                count(lw.wffn_down, &ffn_q4k, &ffn_t70);
+            }
+            count(output_weight);
+            std::fprintf(stderr,
+                "[glimmer-diag] pack_q4k=%d tiles70=%d stacked_q8_kv=%d cpu_ffn_layers=%d "
+                "ffn_q4k=%d ffn_tiles70=%d split_kv_q4k=%d split_kv_tiles70=%d",
+                opts.pack_q4k_sm70 ? 1 : 0, opts.tiles70_sm70 ? 1 : 0, stacked_q8, cpu_ffn,
+                ffn_q4k, ffn_t70, kv_q4k, kv_t70);
+            for (int q = 0; q <= 40; ++q)
+                if (q4k[q] || t70[q])
+                    std::fprintf(stderr, " q%d=(q4k:%d,t70:%d)", q, q4k[q], t70[q]);
+            std::fprintf(stderr, "\n");
+        }
+
         if (!draft_gguf.empty()) {
             const int chosen_draft_dev = pick_draft_device(draft_gguf, gm, tail_dev, opts.host_selector);
             if (chosen_draft_dev != tail_dev) {
