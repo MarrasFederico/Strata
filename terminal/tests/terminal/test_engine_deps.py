@@ -193,6 +193,47 @@ class SubfolderDlls(unittest.TestCase):
         (d / "rocm" / "bin" / "rocblas.dll").write_bytes(make_pe(["KERNEL32.dll"]))
         (d / "BUILD.json").write_text(json.dumps({"lib_dirs": lib_dirs}))
 
+    def test_dsv41_windows_hip_keeps_the_blas_device_code_relative_to_the_dlls(self):
+        from unittest.mock import patch
+        from dsv41 import build
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            stage, rocm = root / "stage", root / "sdk"
+            stage.mkdir()
+            rbin = rocm / "bin"
+            rbin.mkdir(parents=True)
+            exe = root / "strata-dsv41.exe"
+            exe.write_bytes(make_pe(["amdhip64_7.dll", "hipblas.dll"]))
+            for name, deps in (("amdhip64_7", ["rocm_kpack.dll"]), ("rocm_kpack", []), ("amd_comgr", []),
+                               ("hipblas", ["rocblas.dll"]), ("rocblas", ["libhipblaslt.dll"]), ("libhipblaslt", [])):
+                (rbin / (name + ".dll")).write_bytes(make_pe(deps))
+            (rocm / ".kpack").mkdir()
+            for arch in ("gfx1151", "gfx1201"):
+                (rocm / ".kpack" / f"blas_lib_{arch}.kpack").write_bytes(b"pack")
+                for lib in ("rocblas", "hipblaslt"):
+                    folder = rbin / lib / "library" / arch
+                    folder.mkdir(parents=True)
+                    (folder / "kernel.co").write_bytes(b"kernel")
+
+            plan = build.make_plan(backend="hip", platform="windows-x86_64", hip_archs="gfx1151", out=root / "dist")
+            with patch.dict(os.environ, ROCM_PATH=str(rocm)):
+                build.stage_files(plan, stage, exe)
+            args = [str(stage) if arg == "<stage>" else arg for arg in plan["package"][2:]]
+            self.assertEqual(package_engine.main([*args, "--search", str(rbin)]), 0)
+            folder, = (root / "dist").iterdir()
+            self.assertEqual(binary_deps.uncovered(folder), [])
+            for dll in ("rocblas.dll", "libhipblaslt.dll"):
+                self.assertFalse((folder / dll).exists())
+                path = folder / "rocm" / "bin" / dll
+                self.assertTrue(path.is_file())
+                self.assertTrue((path.parent / ".." / ".kpack" / "blas_lib_gfx1151.kpack").is_file())
+            for dll in ("amdhip64_7.dll", "amd_comgr.dll", "rocm_kpack.dll"):
+                self.assertTrue((folder / dll).is_file())
+            for lib in ("rocblas", "hipblaslt"):
+                self.assertTrue((folder / "rocm" / "bin" / lib / "library" / "gfx1151" / "kernel.co").is_file())
+            self.assertFalse(any("gfx1201" in p.name for p in folder.rglob("*")))
+
     def test_subfolder_dll_not_on_the_path_is_flagged(self):
         with tempfile.TemporaryDirectory() as d:
             self.make(d, [])

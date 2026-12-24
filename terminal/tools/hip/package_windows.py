@@ -81,6 +81,54 @@ def crt_dir() -> Path | None:
     return hits[-1] if hits else None
 
 
+def stage_runtime_and_kernels(stage: Path, rocm: Path, archs: list[str]) -> None:
+    """Complete a Windows HIP tree whose imported DLLs are already in rocm/bin."""
+    rbin = rocm / "bin"
+    # #468 #461: the HIP runtime (and the compiler it loads by name) next to the exes as well - Windows searches the
+    # exe's folder before System32, where an AMD driver may install its own amdhip64_7.dll (found before PATH's
+    # rocm/bin); rocBLAS/hipBLASLt stay in rocm/bin, which they resolve their kernel libraries and ../.kpack from
+    # #461: and everything those two import (amdhip64_7.dll needs rocm_kpack.dll and the C++ runtime, or its full-path
+    # load fails with error 126 and Windows falls back to System32's copy): the closure of their PE import tables
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from dll_closure import dll_closure
+    roots = sorted(f.name for pat in ("amdhip64_*.dll", "amd_comgr*.dll") for f in (stage / "rocm" / "bin").glob(pat))
+    for name in dll_closure(stage / "rocm" / "bin", roots):
+        shutil.copy2(stage / "rocm" / "bin" / name, stage / name)
+
+    # the GEMM kernels and the libraries' own device code, for these archs
+    lib = stage / "rocm" / "bin" / "rocblas" / "library"
+    lib.mkdir(parents=True)
+    for f in (rbin / "rocblas" / "library").iterdir():
+        m = re.search(r"gfx[0-9a-f]+", f.name)
+        if m is None or m.group() in archs:
+            if f.is_dir():                                # the gfx1151 wheel keeps its rocBLAS kernels in library/gfx1151/
+                shutil.copytree(f, lib / f.name)
+            else:
+                shutil.copy2(f, lib / f.name)
+    lt_src = rbin / "hipblaslt" / "library"
+    if lt_src.is_dir():
+        lt_dst = stage / "rocm" / "bin" / "hipblaslt" / "library"
+        for f in lt_src.iterdir():
+            if f.is_dir():
+                if f.name in archs:                       # hipBLASLt has no RDNA2 (gfx1030) kernels
+                    shutil.copytree(f, lt_dst / f.name)
+            else:
+                # ROCm 10.2+ hipBLASLt 1.5.0 places TensileLite master manifests / hipblasltExtOpLibrary.dat at library/ root
+                m = re.search(r"gfx[0-9a-f]+", f.name)
+                if m is None or m.group() in archs:
+                    lt_dst.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, lt_dst / f.name)
+    kp = stage / "rocm" / ".kpack"
+    kp.mkdir()
+    kpack_src = rocm / ".kpack"
+    for arch in archs:
+        for k in KPACKS:
+            f = kpack_src / f"{k}_{arch}.kpack"
+            if not f.exists():
+                sys.exit(f"missing {f}: install the rocm-sdk-device-{arch} wheel and run rocm-sdk init")
+            shutil.copy2(f, kp / f.name)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--build", required=True, type=Path)
@@ -137,49 +185,7 @@ def main() -> int:
     for d in sorted(crt):
         shutil.copy2(cdir / d, stage / "rocm" / "bin" / d)
         shutil.copy2(cdir / d, stage / d)                 # and beside the exes: the folder Windows searches first, with no PATH needed
-    # #468 #461: the HIP runtime (and the compiler it loads by name) next to the exes as well - Windows searches the
-    # exe's folder before System32, where an AMD driver may install its own amdhip64_7.dll (found before PATH's
-    # rocm/bin); rocBLAS/hipBLASLt stay in rocm/bin, which they resolve their kernel libraries and ../.kpack from
-    # #461: and everything those two import (amdhip64_7.dll needs rocm_kpack.dll and the C++ runtime, or its full-path
-    # load fails with error 126 and Windows falls back to System32's copy): the closure of their PE import tables
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from dll_closure import dll_closure
-    roots = sorted(f.name for pat in ("amdhip64_*.dll", "amd_comgr*.dll") for f in (stage / "rocm" / "bin").glob(pat))
-    for name in dll_closure(stage / "rocm" / "bin", roots):
-        shutil.copy2(stage / "rocm" / "bin" / name, stage / name)
-
-    # the GEMM kernels and the libraries' own device code, for these archs
-    lib = stage / "rocm" / "bin" / "rocblas" / "library"
-    lib.mkdir(parents=True)
-    for f in (rbin / "rocblas" / "library").iterdir():
-        m = re.search(r"gfx[0-9a-f]+", f.name)
-        if m is None or m.group() in archs:
-            if f.is_dir():                                # the gfx1151 wheel keeps its rocBLAS kernels in library/gfx1151/
-                shutil.copytree(f, lib / f.name)
-            else:
-                shutil.copy2(f, lib / f.name)
-    lt_src = rbin / "hipblaslt" / "library"
-    if lt_src.is_dir():
-        lt_dst = stage / "rocm" / "bin" / "hipblaslt" / "library"
-        for f in lt_src.iterdir():
-            if f.is_dir():
-                if f.name in archs:                       # hipBLASLt has no RDNA2 (gfx1030) kernels
-                    shutil.copytree(f, lt_dst / f.name)
-            else:
-                # ROCm 10.2+ hipBLASLt 1.5.0 places TensileLite master manifests / hipblasltExtOpLibrary.dat at library/ root
-                m = re.search(r"gfx[0-9a-f]+", f.name)
-                if m is None or m.group() in archs:
-                    lt_dst.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(f, lt_dst / f.name)
-    kp = stage / "rocm" / ".kpack"
-    kp.mkdir()
-    kpack_src = a.rocm / ".kpack"
-    for arch in archs:
-        for k in KPACKS:
-            f = kpack_src / f"{k}_{arch}.kpack"
-            if not f.exists():
-                sys.exit(f"missing {f}: install the rocm-sdk-device-{arch} wheel and run rocm-sdk init")
-            shutil.copy2(f, kp / f.name)
+    stage_runtime_and_kernels(stage, a.rocm, archs)
 
     lic = stage / "rocm" / "licenses"
     lic.mkdir()

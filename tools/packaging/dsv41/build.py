@@ -377,9 +377,33 @@ def find_exe(build: Path, name: str) -> Path | None:
     return None
 
 
+def stage_windows_hip(stage: Path, exe: Path, rocm: Path, archs: list[str]) -> None:
+    """Keep the BLAS DLLs in rocm/bin so their ../.kpack lookup stays inside the package."""
+    sys.path.insert(0, str(REPO / "terminal" / "tools" / "hip"))
+    from dll_closure import dll_closure, pe_imports
+    from package_windows import CRT, DYNAMIC, stage_runtime_and_kernels
+
+    rbin = rocm / "bin"
+    dest = stage / "rocm" / "bin"
+    dest.mkdir(parents=True)
+    for name in DYNAMIC:
+        if not (rbin / name).is_file():
+            raise SystemExit(f"missing {rbin / name}")
+    for name in dll_closure(rbin, [*pe_imports(exe), *DYNAMIC]):
+        if name.lower() not in CRT:  # package_engine bundles the VC runtime beside the executable
+            shutil.copy2(rbin / name, dest / name)
+    stage_runtime_and_kernels(stage, rocm, archs)
+
+
 def stage_files(plan: Plan, stage: Path, exe: Path) -> None:
     shutil.copy2(exe, stage / plan["program"])
-    (stage / "BUILD.json").write_text(json.dumps(plan["build_json"]) + "\n", encoding="utf-8")
+    meta = plan["build_json"]
+    if plan["backend"] == "hip" and plan["platform"].startswith("windows"):
+        rocm = Path(os.environ["ROCM_PATH"])
+        if (rocm / ".kpack").is_dir() or (rocm / "bin" / "rocm_kpack.dll").is_file():
+            stage_windows_hip(stage, exe, rocm, plan["manifest_archs"])
+            meta = {**meta, "lib_dirs": ["rocm/bin"]}
+    (stage / "BUILD.json").write_text(json.dumps(meta) + "\n", encoding="utf-8")
     (stage / "licenses").mkdir(exist_ok=True)
     for src, name in ((REPO / "LICENSE", "LICENSE-strata.txt"), (HERE / "NOTICE-dsv41.txt", "NOTICE-dsv41.txt")):
         if src.is_file():
@@ -388,7 +412,10 @@ def stage_files(plan: Plan, stage: Path, exe: Path) -> None:
 
 def version_line(stage: Path, plan: Plan) -> str:
     env = dict(os.environ)
-    if os.name != "nt":
+    if os.name == "nt" and plan["backend"] == "hip":
+        from strata_control import engine_component as ec
+        env["PATH"] = os.pathsep.join(ec.package_lib_dirs(stage.resolve()) + ([env["PATH"]] if env.get("PATH") else []))
+    elif os.name != "nt":
         env["LD_LIBRARY_PATH"] = str(stage) + os.pathsep + env.get("LD_LIBRARY_PATH", "")
     out = subprocess.run([str(stage / plan["program"]), "--version"], capture_output=True, text=True, timeout=60, env=env, cwd=stage)
     return (out.stdout.strip().splitlines() or [""])[0]

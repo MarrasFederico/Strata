@@ -164,7 +164,9 @@ def check(folder: Path, *, run: bool = True, notes: list[str] | None = None) -> 
         problems += version_problems(folder, component, None, source_version())
     if run and exe.is_file():
         env = dict(os.environ)
-        if os.name != "nt":
+        if os.name == "nt" and component.backend == "hip":
+            env["PATH"] = os.pathsep.join(ec.package_lib_dirs(folder.resolve()) + ([env["PATH"]] if env.get("PATH") else []))
+        elif os.name != "nt":
             env["LD_LIBRARY_PATH"] = str(folder) + os.pathsep + env.get("LD_LIBRARY_PATH", "")
         try:
             out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=60, env=env, cwd=folder, errors="replace")
