@@ -2624,6 +2624,7 @@ int main(int argc, char** argv) {
     std::string ids_s, dump, eos = "1";
     int n = 0, window = 0;   // (0: the model's feed unit - a whole prompt on the chunked path; 16 for the scoring runs)
     bool spec = true;
+    bool dspark_policy_set = false;
     float temp = 0.0f;   // the CLI's sampling (0: greedy)
     unsigned long long cli_seed = 1;
     bool serve_mode = false, multi_check = false, vision_resident = false, vision_lazy_asked = false;   // (--vision-lazy: the default now, still accepted)
@@ -2646,9 +2647,8 @@ int main(int argc, char** argv) {
         else if (a == "--engram-meta") o.engram_meta = val("--engram-meta");
         else if (a == "--dspark-gguf") {
             o.dspark_gguf = val("--dspark-gguf");
-            o.dspark = true;
-            o.dspark_auto = false;
-            spec = true;
+            // A path alone forces loading. Replacing the path must keep an explicit --dspark policy.
+            if (!dspark_policy_set) o.dspark_auto = false;
         } else if (a == "--mmproj") o.mmproj = val("--mmproj");
         else if (a == "--gpus") {
             for (int g : parse_ids(val("--gpus"))) o.gpus.push_back(g);
@@ -2673,6 +2673,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-expert-cache") o.expert_cache = false;
         else if (a == "--dspark") {
             const std::string v = val("--dspark");
+            dspark_policy_set = true;
             if (v == "on" || v == "off" || v == "none" || v == "auto") {
                 spec = v != "off";
                 o.dspark = v != "none";   // none: not even loaded
