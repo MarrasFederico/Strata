@@ -17132,9 +17132,12 @@ def install_nemochonk(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopt
     cfg["sampling"] = {k: nemochonk_family.SAMPLING_DEFAULTS[k] for k in ("temperature", "top_p", "min_p")}
     if isinstance(getattr(a, "_roles", None), dict):
         from strata_control import gpu_roles as GR
-        rcards = getattr(a, "_roles_cards", None) or [gpu]
+        cuda_pair = pack and backend == "cuda" and len(cards) == 2
+        rcards = getattr(a, "_roles_cards", None) or (cards if cuda_pair else [gpu])
         cfg.update(GR.mirror(GR.parse_saved(a._roles) or a._roles, rcards))
         cfg["gpus_asked"] = True
+        if cuda_pair and "--peer-device" in args:
+            args[args.index("--peer-device") + 1] = "1"    # serve exposes the Main card first, the Helper second
     elif "--peer-device" in args and len(cards) >= 2:
         pi = args.index("--peer-device") + 1
         peer_idx = int(args[pi])

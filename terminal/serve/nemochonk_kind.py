@@ -335,7 +335,23 @@ def _lead_card(cfg: dict, amd: bool = False) -> dict | None:
     return None
 
 
+def cuda_role_pair(cfg: dict) -> list[int] | None:
+    """ncx runs its lead on visible device 0, even when the pack falls back to one card and RAM.
+    Keep the saved Helper..Main mirror intact. Use Main first for CUDA visibility and for sizing the same cards."""
+    if not is_nemochonk(cfg) or (cfg.get("backend") or "cuda") != "cuda" or not cfg.get("gpu_roles"):
+        return None
+    from strata_control import gpu_roles
+    roles, _ = gpu_roles.saved_roles(cfg)
+    if roles is None or not str(model_path(cfg) or "").lower().endswith(".strata"):
+        return None
+    cards = gpu_roles.engine_order(roles)
+    return cards[::-1] if len(cards) == 2 else None
+
+
 def _gpu_indices(cfg: dict) -> list[int]:
+    pair = cuda_role_pair(cfg)
+    if pair:
+        return pair
     raw = cfg.get("gpu")
     raw = raw if isinstance(raw, (list, tuple)) else ([raw] if raw is not None else [0])
     out = []

@@ -271,7 +271,10 @@ class Install(unittest.TestCase):
     def test_multi_gpu_writes_single_lead_when_not_peer_and_pair_when_peer(self):
         # #10329 / #10732: 2x3060 (2x12 GB) falls back to single lead GPU (no --peer-device, cfg["gpu"] == 0);
         # 2x3090 (2x24 GB) Compact uses peer mode with cfg["gpu"] keeping physical indices and --peer-device set to visible ordinal 1.
-        for vram, idx1, want_peer, want_gpu in ((12.0, 1, False, 0), (24.0, 1, True, [0, 1]), (24.0, 2, True, [0, 2])):
+        for vram, idx1, manual, want_peer, want_gpu in (
+            (12.0, 1, None, False, 0), (24.0, 1, None, True, [0, 1]), (24.0, 2, None, True, [0, 2]),
+            (12.0, 2, "interactive", False, [2, 0]), (24.0, 2, "interactive", True, [2, 0]), (24.0, 1, "explicit", True, [1, 0]),
+        ):
             g0 = {"index": 0, "name": f"Card0 {vram:g}G", "vram_gb": vram, "arch": "86", "count": 2}
             g1 = {"index": idx1, "name": f"Card1 {vram:g}G", "vram_gb": vram, "arch": "86", "count": 2}
             with tempfile.TemporaryDirectory(prefix="strata-nemo-multi-") as td:
@@ -284,9 +287,13 @@ class Install(unittest.TestCase):
                 for n in F.TOKENIZER_NEEDED:
                     (folder / "tokenizer" / n).write_text("{}", encoding="utf-8")
                 a = ns(models_dir=str(home_dir / "models"), model="Compact", context=65536)
+                if manual:
+                    a._roles = {0: "main", idx1: "helper"}
+                    if manual == "interactive":    # explicit --gpu-roles only sets _roles
+                        a._roles_cards = [g0, g1]
                 with mock.patch.object(strata_setup, "verify_sha256"), mock.patch.object(strata_setup, "done", return_value=True), \
                         mock.patch.object(strata_setup, "gpu_info", side_effect=lambda i: g0 if i == 0 else g1):
-                    self.assertEqual(self.run_install(a, g0, 64.0, home_dir, multi=[0, idx1]), 0, (vram, idx1))
+                    self.assertEqual(self.run_install(a, g0, 64.0, home_dir, multi=[idx1, 0] if manual else [0, idx1]), 0, (vram, idx1))
                 cfg = json.loads((home_dir / "strata-nemochonk-compact.json").read_text(encoding="utf-8"))
                 self.assertEqual("--peer-device" in cfg["args"], want_peer, (vram, idx1))
                 self.assertEqual(cfg.get("gpu"), want_gpu, (vram, idx1))

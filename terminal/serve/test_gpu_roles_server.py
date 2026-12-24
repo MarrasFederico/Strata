@@ -23,6 +23,28 @@ class Roles(unittest.TestCase):
         cfg2 = {"gpu_roles": {"0": "main", "1": "helper"}, "gpu": [1, 0], "args": []}      # even without gpu_order
         self.assertEqual(ordered_gpus(cfg2, {0: 1.0, 1: 9.0}), [1, 0])
 
+    def test_nemochonk_cuda_pack_runs_main_on_visible_zero_even_without_peer_mode(self):
+        from serve import nemochonk_kind
+        for main, helper in ((0, 2), (2, 0)):
+            for extra in ([], ["--peer-device", "1"]):
+                cfg = {"arch": "nemochonk", "gpu_roles": {str(main): "main", str(helper): "helper", "1": "off"},
+                       "args": ["--model", "Compact.strata", *extra]}
+                for settings in (cfg, dict(cfg, gpu=[helper, main], gpu_order="as_given", backend="cuda")):
+                    self.assertEqual(gpu_list(settings), [helper, main])
+                    self.assertEqual(child_env(settings)["CUDA_VISIBLE_DEVICES"], f"{main},{helper}")
+                    self.assertEqual(nemochonk_kind._gpu_indices(settings), [main, helper])
+                    self.assertEqual(settings["args"][2:], extra)
+
+    def test_nemochonk_pack_keeps_explicit_card_lists_and_other_engines(self):
+        cfg = {"arch": "nemochonk", "args": ["--model", "Compact.strata"], "gpu": [2, 0], "gpu_order": "as_given"}
+        self.assertEqual(child_env(cfg)["CUDA_VISIBLE_DEVICES"], "2,0")
+        cfg["gpu_roles"] = {"0": "helper", "2": "main"}   # hand-edited gpu
+        self.assertEqual(child_env(cfg)["CUDA_VISIBLE_DEVICES"], "2,0")
+        cfg["gpu_roles"] = {"2": "helper", "0": "main"}
+        self.assertEqual(child_env(dict(cfg, arch="qwen4"))["CUDA_VISIBLE_DEVICES"], "2,0")
+        self.assertEqual(child_env(dict(cfg, args=["--model", "community.gguf"]))["CUDA_VISIBLE_DEVICES"], "2,0")
+        self.assertEqual(child_env(dict(cfg, env={"CUDA_VISIBLE_DEVICES": "2"}))["CUDA_VISIBLE_DEVICES"], "2")
+
     def test_one_card_on(self):
         cfg = {"gpu_roles": {"0": "off", "1": "main"}, "gpu": 1, "gpu_order": "as_given", "args": []}
         self.assertEqual(gpu_list(cfg), [1])
