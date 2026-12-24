@@ -378,6 +378,36 @@ class ForceEffortAndBudgetTest(unittest.TestCase):
         self.assertEqual("".join(e.text for e in ev if e.kind == "reasoning"), "thinking")
         self.assertEqual("".join(e.text for e in ev if e.kind == "content"), "The answer.")
 
+    def test_max_tokens_in_reasoning_logs_only_without_visible_output(self):
+        import contextlib
+        import io
+        import threading
+        from serve import server
+
+        def run_text(text):
+            tok = server.ByteTokenizer()
+            engine = server.MockEngine(tok, text + "...")
+            engine.muse_engine = True
+            svc = server.Service(engine, tok, None, model_name="muse-glimmer")
+            svc.parser_cls = MuseOutputParser
+            limit = len(tok.encode(text, parse_special=True))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                evs = [ev for kind, ev in svc.run([1, 2], True, [], limit, {}, threading.Event()) if kind == "event"]
+            return buf.getvalue(), evs
+
+        msg = "[strata] the reply reached max tokens while still thinking"
+        for text, want, want_content, want_reasoning in (
+            (" to=self" + MSG + "think", 1, False, True),
+            (" to=user" + MSG + "answer", 0, True, False),
+            (" to=commentary" + MSG + "note<|eom|> to=self" + MSG + "more", 0, True, True),
+        ):
+            with self.subTest(text=text):
+                out, evs = run_text(text)
+                self.assertEqual(out.count(msg), want, out)
+                self.assertEqual(any(e.kind == "content" for e in evs), want_content, evs)
+                self.assertEqual(any(e.kind == "reasoning" for e in evs), want_reasoning, evs)
+
 
 class DeclaredTypeAndNestedOpenerTest(unittest.TestCase):
     """An opener inside a parameter value is text, not a second call; a declared string stays text."""

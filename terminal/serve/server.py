@@ -8606,7 +8606,9 @@ class Service:
                             print(f"[strata] done: {n} tokens in {el:.0f} s ({rate_txt}) "
                                   f"({finish}, cancel={cancel.is_set()}{why_msg}){hit_msg} "
                                   f"[request {request_id}, {time.strftime('%Y-%m-%d %H:%M:%S')}]", flush=True)
-                            if not raw and finish == "length" and parser.state in ("reasoning", "rcall") and not (looped or repeated):  # #530
+                            if (not raw and finish == "length" and not (looped or repeated)  # #530
+                                    and (parser.state in ("reasoning", "rcall")
+                                         or (self.muse and not answered and getattr(parser, "reasoning_now", False)))):
                                 print("[strata] the reply reached max tokens while still thinking, so it has no "
                                       "answer: a thinking budget (reasoning_budget_tokens, in the request or in "
                                       "strata-<model>.json for every request) leaves room to answer", flush=True)
