@@ -12459,6 +12459,25 @@ def qwen4_gguf_have(a, dst: Path, size) -> bool:
     return bool(done(dst) or getattr(a, "gguf_dir", None) or size is None or dst.stat().st_size == size)
 
 
+def _qwen4_shared_table(folder: Path, files: dict) -> Path | None:
+    """An Unsloth pair copied into the managed folder may name the shared table after its own quant."""
+    first = Path(files["shard1"][0]).name
+    name, size, sha = files["shard2"]
+    suffix = "-00001-of-00002.gguf"
+    if "-UD-" not in first or not first.endswith(suffix) or not size or not sha:
+        return None
+    sibling = folder / (first[:-len(suffix)] + "-00002-of-00002.gguf")
+    canonical = folder / Path(name).name
+    if sibling == canonical or os.path.lexists(canonical) or os.path.lexists(str(sibling) + ".part"):
+        return None
+    try:
+        if not sibling.is_symlink() and sibling.is_file() and sibling.stat().st_size == size and _hash_file(sibling, size) == sha:
+            return sibling
+    except OSError:
+        pass
+    return None
+
+
 def qwen4_gguf_own_file(role: str, folder: Path, build: str | None = None) -> Path | None:
     """A file of a GGUF build in the person's own folder under another name than the one Strata downloads (#7881): Unsloth's UD-IQ4_XS folder holds shard 2 as ...-UD-IQ4_XS-00002-of-00002.gguf, the same
     PLE table that Strata keeps under the Q4_K_XL name; the picture reader may be mmproj-F16.gguf or mmproj-F32.gguf.  The build's own name wins, then another quant's.  None when there is none."""
@@ -13404,11 +13423,16 @@ def install_qwen4_gguf(a, family, fam, gpu, hip, amd, cuda_tk, port, adopted, *,
     left = 0.0
     roles = ["shard1", "mmproj"] if explicit_ple_path is not None else ["shard1", ple_role, "mmproj"]                                        # the drafter is built, not downloaded (qwen4_gguf_mtp_rt); the picture file comes with the model whatever the box says; the PLE table is the one chosen (or an explicit on-disk --ple-gguf, #10702)
     files = qwen4_family.gguf_files(model)
-    mapped_own = own_file_map(a) if own else {}
+    local_files = own_file_map(a) if own else {}
+    if not own and ple_role == "shard2" and explicit_ple_path is None:
+        sibling = _qwen4_shared_table(folder, files)
+        if sibling is not None:
+            local_files[ple_role] = sibling
+            explicit_ple_path = sibling
     main_here = True                                                                # the model's own two shards are already on the disk: a Load / Prepare of an existing model, not a fresh download
     for r in ("shard1", ple_role):
-        p = mapped_own.get(r) or (folder / files[r][0].rsplit("/", 1)[-1])
-        if own and r not in mapped_own and not qwen4_gguf_have(a, p, files[r][1]):
+        p = local_files.get(r) or (folder / files[r][0].rsplit("/", 1)[-1])
+        if own and r not in local_files and not qwen4_gguf_have(a, p, files[r][1]):
             p = qwen4_gguf_own_file(r, folder, model) or p
         main_here = main_here and qwen4_gguf_have(a, p, files[r][1])
     mac_gguf = str(backend or "").lower() == "metal"                                # the Metal engine reads the draft layer as mtp-q2_0.gguf beside a runtime folder, not the CUDA-style mtp-rt: qwen4_gguf_metal_mtp
@@ -13421,8 +13445,8 @@ def install_qwen4_gguf(a, family, fam, gpu, hip, amd, cuda_tk, port, adopted, *,
     defer_mtp = mtp_mode != "off" and sidecar_path is None and not qwen4_family.gguf_mtp_in_file(model) and qwen4_defer_drafter(a, mtp_mode, main_here)          # (a draft layer that is in the model file or supplied as an explicit sidecar is never fetched, so never deferred)
     for r in roles:
         base = files[r][0].rsplit("/", 1)[-1]
-        p = mapped_own.get(r) or (folder / base)
-        if own and r not in mapped_own and not qwen4_gguf_have(a, p, files[r][1]):
+        p = local_files.get(r) or (folder / base)
+        if own and r not in local_files and not qwen4_gguf_have(a, p, files[r][1]):
             p = qwen4_gguf_own_file(r, folder, model) or p        # the person's own folder: shard 2 under its quant's name (#7881)
         if not qwen4_gguf_have(a, p, files[r][1]):
             part = p.with_name(p.name + ".part")

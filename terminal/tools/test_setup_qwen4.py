@@ -583,7 +583,10 @@ class GgufBuild(unittest.TestCase):
                 folder0.mkdir(parents=True, exist_ok=True)
                 files0 = qwen4_family.gguf_files(model)
                 for r in ("shard1", "shard2"):
-                    (folder0 / files0[r][0].rsplit("/", 1)[-1]).write_bytes(BLOB)
+                    name = files0[r][0].rsplit("/", 1)[-1]
+                    if r == "shard2" and "sibling" in seed:
+                        name = files0["shard1"][0].replace("-00001-of-", "-00002-of-")
+                    (folder0 / name).write_bytes(bytes(len(BLOB)) if r == "shard2" and "corrupt" in seed else BLOB)
                 if "rt" in seed:
                     (folder0 / qwen4_family.GGUF_MTP_RT).mkdir(parents=True, exist_ok=True)
                     (folder0 / qwen4_family.GGUF_MTP_RT / "dense.bin").write_bytes(b"rt")
@@ -656,6 +659,8 @@ class GgufBuild(unittest.TestCase):
             unpinned = pins or {r: (v[0], None, None) for r, v in qwen4_family.gguf_files(model).items()}      # the fixtures are a few bytes: the real pins would refuse them
             _kind = qwen4_family.gguf_ple_kind(model)                                                          # the PLE shard of the quant: pinned in GGUF_PLE_SHARDS, so the fixture unpins it there too
             ple_row = {_kind: qwen4_family.GGUF_PLE_SHARDS[_kind][:1] + (None, None) + qwen4_family.GGUF_PLE_SHARDS[_kind][3:]}
+            if pins and "shard2" in pins:
+                ple_row[_kind] = pins["shard2"] + ple_row[_kind][3:]
             quant_row = {"shard1": unpinned["shard1"]}                                                          # another quant's shard 1 lives in the per-quant table
             with mock.patch.multiple(setup, **patches), mock.patch.dict(os.environ, {"STRATA_SOURCE": "huggingface"}), mock.patch.dict(qwen4_family.GGUF_FILES, unpinned if model == qwen4_family.GGUF_BUILD else {k: v for k, v in unpinned.items() if k != "shard1"}), \
                     mock.patch.dict(qwen4_family.GGUF_QUANTS[model], quant_row), mock.patch.dict(qwen4_family.GGUF_PLE_SHARDS, ple_row), qwen4_switch(False):
@@ -831,6 +836,23 @@ class GgufBuild(unittest.TestCase):
         self.assertFalse(any("mtp-Qwen4-35B-A3B-Q8_0" in u for u in downloaded), downloaded)
         self.assertTrue(all(u.startswith(f"https://huggingface.co/{qwen4_family.GGUF_REPO}/resolve/") for u in downloaded), downloaded)
         self.assertTrue(any("no pinned size or SHA-256" in s for s in says), says)     # nothing is verified by hash yet: said plainly
+
+    def test_managed_gguf_reuses_only_a_verified_second_shard_beside_the_first(self):
+        model = "UD-Q8_K_XL"
+        files = qwen4_family.gguf_files(model)
+        canonical = files["shard2"][0]
+        sibling = files["shard1"][0].replace("-00001-of-", "-00002-of-")
+        self.assertNotEqual(canonical, sibling)
+        for matches in (True, False):
+            with self.subTest(matches=matches):
+                pins = {r: (v[0], None, None) for r, v in files.items()}
+                seed = ("sibling",) if matches else ("sibling", "corrupt")
+                pins["shard2"] = (canonical, len(BLOB), hashlib.sha256(BLOB).hexdigest())
+                rc, w, _, _, downloads, _ = self.run_install(model=model, seed=seed, pins=pins, mtp="off")
+                self.assertEqual(rc, 0)
+                self.assertEqual(any(url.endswith(canonical) for url in downloads), not matches)
+                args = w["cfg"]["args"]
+                self.assertEqual(Path(args[args.index("--ple-gguf") + 1]).name, sibling if matches else canonical)
 
     def test_each_quant_installs_with_the_same_flow_and_its_own_files(self):
         for quant in ("UD-IQ4_XS", "UD-IQ3_XXS", "UD-Q5_K_XL", "UD-Q6_K_XL", "UD-Q8_K_XL"):
