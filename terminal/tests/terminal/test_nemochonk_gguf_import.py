@@ -34,7 +34,7 @@ def make_gguf(*, architecture: str = "nemochonk", tokens: int = 1, merges: int =
         pairs.append(("tokenizer.ggml.pre", 8, _string(pre)))
     header = (b"GGUF" + struct.pack("<IQQ", 3, 1, len(pairs)) +
               b"".join(_string(key) + struct.pack("<I", kind) + value for key, kind, value in pairs))
-    geom = {12: (256, 144), 8: (32, 34), 42: (64, 18)}
+    geom = {12: (256, 144), 8: (32, 34), 42: (64, 18), 39: (32, 17), 10: (256, 84)}
     elements, payload = geom[expert_type]
     header += _string("blk.0.ffn_gate_exps.weight") + struct.pack("<IQIQ", 1, elements, expert_type, 0)
     return header + b"\x00" * (-len(header) % 32) + b"\x00" * payload
@@ -62,16 +62,18 @@ class Import(unittest.TestCase):
         self.assertTrue(any(".strata" in m and "Compact" in m and "Ultra" in m for m in plan["messages"]))
         self.assertIn(F.GGUF_UNSUPPORTED_WORDS, plan["plain_issues"])
 
-    def test_ud_q8_import_explains_where_the_file_was_rejected(self):
+    def test_import_explains_where_the_file_was_rejected(self):
         from strata_cli.cli import _import_problem
-        p = self.write("NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL.gguf", make_gguf(expert_type=42))
-        plan = models.plan_import(str(p))
-        self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"])
-        message = _import_problem(plan)
-        self.assertIn("before the engine starts", message)
-        self.assertIn("Compact", message)
-        self.assertIn("Ultra", message)
-        self.assertFalse(message.endswith(".."))
+        for quant, code in (("UD-Q8_K_XL", 8), ("MXFP4", 39), ("Q2_K", 10)):
+            with self.subTest(quant=quant):
+                p = self.write(f"NemoChonk-Nano-95B-A7B-Preview-{quant}.gguf", make_gguf(expert_type=code))
+                plan = models.plan_import(str(p))
+                self.assertEqual(plan["issues"], ["nemochonk_gguf_unsupported"])
+                message = _import_problem(plan)
+                self.assertIn("before the engine starts", message)
+                self.assertIn("Compact", message)
+                self.assertIn("Ultra", message)
+                self.assertFalse(message.endswith(".."))
 
     def test_iq2_xxs_and_mxfp4_ggufs_are_rejected_cleanly(self):
         for fname, etype in (
