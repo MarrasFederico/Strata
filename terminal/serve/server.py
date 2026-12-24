@@ -1537,7 +1537,14 @@ class StrataEngine:
             return ""
         non_launcher = [x for x in raw if not x.startswith("[strata]")]
         picked = (non_launcher or raw)[-max_lines:]
-        return " | ".join(picked)[:280]
+        # Keep the last diagnostic when earlier lines would push it past the limit.
+        tail = picked[-1][:280] if picked else ""
+        for line in reversed(picked[:-1]):
+            candidate = f"{line} | {tail}"
+            if len(candidate) > 280:
+                break
+            tail = candidate
+        return tail
 
     def _engine_died(self, proc=None) -> EngineDied:
         """Build an actionable EngineDied error with the real reaped exit code/signal and trailing stderr crash reason."""

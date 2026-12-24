@@ -77,6 +77,16 @@ class ExitCodeAndCrashReasonTests(unittest.TestCase):
             self.assertIn("status unavailable", str(err))
             self.assertIn("CUDA out of memory", str(err))
 
+    def test_crash_tail_preserves_recent_lines_after_oversized_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "engine.log"
+            log.write_text("x" * 300 + "\ndiag: load failed\nfatal: backend exited\n[strata] launcher cleanup\n",
+                           encoding="utf-8")
+            eng = self._make_engine(None, log_path=log)
+            self.assertEqual(eng._crash_tail(), "diag: load failed | fatal: backend exited")
+            log.write_text("info\nfatal: " + "y" * 300, encoding="utf-8")
+            self.assertEqual(eng._crash_tail(), "fatal: " + "y" * 273)
+
     def test_death_note_uses_reaped_exit_code(self):
         class ReapingProc:
             returncode = None
