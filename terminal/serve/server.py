@@ -4721,8 +4721,8 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
     if qwen4_kind.needs_move_before_start(cfg):        # 0.2.34: a config that still names strata-q4-lite is moved before the start (main below); it never starts that program (a split leg neither)
         raise SystemExit("[strata] " + qwen4_kind.MOVE_FAILED_LINE.format(note="Run strata models move-to-main for it, then start it again."))
     if qwen4_kind.is_qwen4(cfg) and not cfg.get(qwen4_kind.SPLIT_MARK):    # Qwen4-35B-A3B runs on the Strata engine program: the generic start, then its sidecar / Loop / picture flags (serve/qwen4_kind.py)
-        raw_cfg_args = [str(a) for a in (cfg.get("args") or [])]
-        cfg_spec = raw_cfg_args[raw_cfg_args.index("--spec") + 1] if "--spec" in raw_cfg_args[:-1] else None
+        requested = user_args.merge(cfg.get("args") or [], user_args.capture(cfg))
+        cfg_spec = requested[requested.index("--spec") + 1] if "--spec" in requested[:-1] else None
         args = qwen4_kind.extra_args(cfg, engine_args(qwen4_kind.split_config(cfg), exe, announce=announce), exe, announce=announce)
         if "--mtp" in args and "--spec-min-p" in args:
             # The Qwen4 sidecar supplies its default after user_args were applied. Restore only this explicit choice;
@@ -4733,8 +4733,12 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
         final_spec = args[args.index("--spec") + 1] if "--spec" in args[:-1] else None
         if announce and cfg_spec is not None and final_spec is not None and cfg_spec != final_spec:
             # #10626: make derived --spec precedence visible in server.log so hand-edits to args aren't silently dropped.
-            src = (f"drafting={cfg.get('drafting')}" if "--draft" in args
-                   else (f"qwen4_mtp_spec={cfg.get('qwen4_mtp_spec')}" if cfg.get("qwen4_mtp_spec") is not None else "drafting"))
+            if "--draft" in args:
+                src = f"drafting={cfg.get('drafting')}"
+            elif str(cfg.get("qwen4_mtp_spec")) == final_spec:
+                src = f"qwen4_mtp_spec={final_spec}"
+            else:
+                src = "automatic MTP depth" if "--mtp" in args else "drafting"
             print(f"[strata] note: config args has --spec {cfg_spec}, overridden to --spec {final_spec} by {src} "
                   "(set --spec in user_args or via `strata launch --set spec=...` to pin it)", flush=True)
         return args

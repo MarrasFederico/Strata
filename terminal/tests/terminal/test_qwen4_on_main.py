@@ -412,7 +412,20 @@ class TestServeMainDialectAndHealth(unittest.TestCase):
             self.assertEqual(args[args.index("--spec") + 1], "2")
             with mock.patch.object(K, "probe", return_value=None), mock.patch.object(F, "main_spec_deep_backend", return_value="cuda"):  # ONE-ENG: an engine that takes it
                 args = server.engine_args(cfg, "C:/eng/strata.exe", announce=False)
-            self.assertEqual((args.count("--spec"), args[args.index("--spec") + 1], args[args.index("--spec-long-ctx") + 1]), (1, "3", "3072"))
+                self.assertEqual((args.count("--spec"), args[args.index("--spec") + 1], args[args.index("--spec-long-ctx") + 1]), (1, "3", "3072"))
+
+                # A saved 2 is setup's old default. Only a person's own --spec pins the depth.
+                saved = {**cfg, F.MTP_SPEC_CONFIG_KEY: 2}
+                with contextlib.redirect_stdout(io.StringIO()) as log:
+                    self.assertEqual(server.engine_args(saved, "C:/eng/strata.exe"), args)
+                self.assertIn("automatic MTP depth", log.getvalue())
+                for depth in ("2", "3", "4"):
+                    with contextlib.redirect_stdout(io.StringIO()) as log:
+                        pinned = server.engine_args({**saved, "user_args": ["--spec", depth]}, "C:/eng/strata.exe")
+                    self.assertEqual((pinned.count("--spec"), pinned[pinned.index("--spec") + 1]), (1, depth))
+                    self.assertNotIn("--spec-long-ctx", pinned)
+                    self.assertNotIn("overridden to --spec", log.getvalue())
+                self.assertEqual(server.engine_args({**saved, "user_args": ["--spec", "1"]}, "C:/eng/strata.exe", announce=False), args)
 
             # Verify /health images=True when vision section creates svc.vision
             fake_svc = SimpleNamespace(vision=object(), hy4=False, inkling=False, ling32=False, engine=SimpleNamespace(info={}))
