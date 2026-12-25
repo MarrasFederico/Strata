@@ -2356,7 +2356,7 @@ class Runner:
         return qwen4_loop_adapter_missing(cfg, self.s)
 
     def other_copy(self) -> Path | None:
-        """The data folder of an installed copy of this model that this launch does not use, else None: another --data-dir was given, and the
+        """The folder of an installed copy of this model that this launch does not use, else None: another --data-dir was given, and the
         copy is not in a folder setup itself takes model files from (setup.data_folder_for keeps the remembered data folder and Strata's own
         folder as sources and uses complete files there where they are; any other folder it does not look at, so everything is fetched)."""
         s = self.s
@@ -2367,9 +2367,11 @@ class Runner:
             if path is None or self.installed_serves_request(path):
                 return None
             from strata_control import discovery
-            found = discovery.footprint(read_config(path), path).data_dir
+            fp = discovery.footprint(read_config(path), path)
+            found = fp.data_dir
             if found is None:
-                return None
+                # Loose weights outside the models/ layout are not a source for setup without --model-path.
+                return fp.weights[0].parent if fp.weights else None
             here = Path(found).resolve()
             for source in (self.catalog.data_dir(), Path(self.catalog.root)):
                 try:
