@@ -11,8 +11,10 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from strata_control import models, qwen4_family
+from tests.terminal.test_own_files import gguf_bytes
 
 
 def write_gguf(path: Path, tensors: tuple[str, ...] = (), metadata: dict | None = None, version: int = 3) -> Path:
@@ -66,6 +68,39 @@ class PleTableIsAHelper(unittest.TestCase):
         self.assertEqual([p.name for p in members[:1]], [shard1.name])
         self.assertIn(table.name, [p.name for p in members], "the table belongs to this set, not to a set of its own")
         self.assertNotIn(trunk.name, [p.name for p in members])
+
+    def test_picking_shard_one_finds_the_same_shared_table_as_the_folder(self):
+        build = "GSQ-RCO-IQ3_XXS"
+        pins = qwen4_family.gguf_files(build)
+        first = self.d / pins["shard1"][0]
+        first.write_bytes(gguf_bytes(["IQ3_XXS"]))
+        table = write_gguf(self.d / pins["shard2"][0], ("per_layer_token_embd.weight",))
+        with table.open("ab") as out:
+            out.write(bytes(-table.stat().st_size % 32 + 8))  # align the data and supply the two F32 elements
+        sizes = {"shard1": first.stat().st_size, "shard2": table.stat().st_size}
+        original = qwen4_family.gguf_files
+
+        def small_files(quant=None):
+            files = original(quant)
+            if quant == build:
+                for role, path in (("shard1", first), ("shard2", table)):
+                    files[role] = (path.name, sizes[role], files[role][2])
+            return files
+
+        with mock.patch.object(qwen4_family, "gguf_files", small_files):
+            folder = models.plan_import(str(self.d))
+            direct = models.plan_import(str(first))
+            self.assertEqual(folder["issues"], [])
+            self.assertEqual(direct["issues"], [])
+            self.assertEqual(direct["candidate_selection"]["model"], build)
+            self.assertEqual(direct["files"], folder["files"])
+            for role in sizes:
+                with self.subTest(wrong_size=role):
+                    sizes[role] += 1
+                    self.assertTrue(any("is missing" in i for i in models.plan_import(str(first))["issues"]))
+                    sizes[role] -= 1
+            table.write_bytes(table.read_bytes().replace(b"per_layer_token_embd", b"blk.0.attn_q_invalid"))
+            self.assertTrue(any("is missing" in i for i in models.plan_import(str(first))["issues"]))
 
     def test_the_pinned_shard_one_name_resolves_the_build(self):
         name, size, _sha = qwen4_family.gguf_files("GSQ-RCO-IQ3_XXS")["shard1"]

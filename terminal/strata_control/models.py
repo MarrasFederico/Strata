@@ -993,6 +993,24 @@ def _is_ple_table(path: Path) -> bool:
     return any(n.startswith("per_layer_token_embd") for n in names)
 
 
+def _shared_gsq_ple_table(first: Path) -> Path | None:
+    """A GSQ-RCO pair may use the pinned Unsloth table, whose numbered name has a different stem."""
+    from strata_control import qwen4_family
+    try:
+        size = first.stat().st_size
+        build = qwen4_family.build_for_shard1(first.name, size)
+        if not size or build not in qwen4_family.GSQ_BUILDS:
+            return None
+        name, expected, _ = qwen4_family.gguf_files(build)["shard2"]
+        table = first.with_name(name)
+        info = table.stat()
+        if stat.S_ISREG(info.st_mode) and info.st_size == expected and _is_ple_table(table):
+            return table
+    except OSError:
+        pass
+    return None
+
+
 _PINNED_PLE_NAMES: set | None = None
 
 
@@ -1195,6 +1213,10 @@ def plan_import(raw_path: str) -> dict:
                     )
                 except OSError:
                     standalone_tables = []
+                if not standalone_tables and total == 2 and int(match.group(2)) == 1:
+                    shared = _shared_gsq_ple_table(path)
+                    if shared is not None:
+                        standalone_tables.append(shared)
                 used_tables = standalone_tables[:len(missing_slots)]
                 shards.extend(used_tables)
                 shards.extend(missing_slots[len(used_tables):])
