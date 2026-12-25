@@ -4,6 +4,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from './client';
+import { QWEN4_FAMILY } from './qwen4';
 
 export type Verified = 'yes' | 'size' | 'not_pinned' | 'mismatch';
 export interface ScanFile { name: string; path: string; bytes: number; role: string; verified: Verified; note?: string; pinned_name?: string | null }
@@ -19,6 +20,21 @@ export interface ScanResult {
   files: ScanFile[]; builds: ScanBuild[]; problems: string[]; choices: string[];
   use?: { family: string; model: string; gguf_dir: string; files: Record<string, string> } | null;
 }
+
+const QWEN4_GGUF_ROLES = ['shard1', 'shard2', 'mmproj', 'mtp'];
+export const isQwen4Gguf = (b: Pick<ScanBuild, 'family' | 'model'>) =>
+  b.family === QWEN4_FAMILY && /^(UD|GSQ-RCO|UkisAI-GSQ-RCO)-/.test(b.model);
+
+/** Install folder (`gguf_dir`) and forwarded role paths (`gguf_files`) for `strata scan`'s `use` payload. */
+export function scanInstallTarget(scan: Pick<ScanResult, 'kind' | 'path'>, use: NonNullable<ScanResult['use']>) {
+  const forward = isQwen4Gguf(use);
+  const gguf_files = forward
+    ? Object.fromEntries(Object.entries(use.files).filter(([r]) => QWEN4_GGUF_ROLES.includes(r)))
+    : undefined;
+  const gguf_dir = scan.kind === 'file' && !forward ? scan.path : use.gguf_dir;
+  return { gguf_dir, ...(gguf_files ? { gguf_files } : {}) };
+}
+
 export interface DownloadFile { name: string; to: string; state: string; done_bytes: number; total_bytes: number; verify_done?: number }
 export interface DownloadItem {
   id: string; title: string; state: 'queued' | 'running' | 'verifying' | 'paused' | 'done' | 'failed' | 'cancelled';

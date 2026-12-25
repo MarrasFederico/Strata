@@ -36,7 +36,26 @@ const picker = await bundle('src/components/UseModelFiles.tsx');
 const { renderToStaticMarkup } = panel.require('react-dom/server');
 const React = panel.require('react');
 const { DownloadRow } = panel.exports;
-const { bytesLabel, speedLabel, etaMinutes, isActive, ROLE_LABEL, VERIFIED_LABEL } = files.exports;
+const { bytesLabel, speedLabel, etaMinutes, isActive, isQwen4Gguf, scanInstallTarget, ROLE_LABEL, VERIFIED_LABEL } = files.exports;
+
+test('UkisAI-GSQ-RCO builds forward shard2 and use folder when shard1 is selected', () => {
+  const build = { family: 'qwen4-35b-a3b', model: 'UkisAI-GSQ-RCO-IQ3_S' };
+  const shard1 = '/models/qwen4/shard1.gguf';
+  const shard2 = '/other/shard2.gguf';
+  const use = { family: build.family, model: build.model, gguf_dir: '/models/qwen4', files: { shard1, shard2, extra: '/models/qwen4/extra.gguf' } };
+  assert.equal(isQwen4Gguf(build), true);
+  assert.deepEqual(scanInstallTarget({ kind: 'file', path: shard1 }, use), {
+    gguf_dir: '/models/qwen4',
+    gguf_files: { shard1, shard2 },
+  });
+  assert.equal(isQwen4Gguf({ family: 'qwen4-35b-a3b', model: 'UD-Q4_K_XL' }), true);
+  assert.equal(isQwen4Gguf({ family: 'qwen4-35b-a3b', model: 'GSQ-RCO-IQ3_S' }), true);
+  assert.equal(isQwen4Gguf({ family: 'qwen4-35b-a3b', model: 'UkisAI-UD-IQ3_S' }), false);
+  const strata = { family: 'qwen4-35b-a3b', model: 'Balanced' };
+  const other = { family: 'other-family', model: 'UkisAI-GSQ-RCO-IQ3_S' };
+  assert.deepEqual(scanInstallTarget({ kind: 'file', path: shard1 }, { ...use, ...strata }), { gguf_dir: shard1 });
+  assert.deepEqual(scanInstallTarget({ kind: 'file', path: shard1 }, { ...use, ...other }), { gguf_dir: shard1 });
+});
 
 const item = (over = {}) => ({ id: 'd1', title: 'Qwen4 UD-Q4_K_XL', state: 'running', percent: 62, done_bytes: 15.3e9, total_bytes: 24.7e9, speed_bps: 18e6, eta_s: 540, phase: 'downloading',
   current: 'Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf', error: null, files: [], ...over });

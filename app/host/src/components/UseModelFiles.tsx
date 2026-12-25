@@ -1,3 +1,4 @@
+import { QWEN4_FAMILY as QWEN4 } from '../lib/qwen4';
 import { tr } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Btn, ErrorNotice, Icon } from './ui';
@@ -6,11 +7,9 @@ import { useImeKeys } from '../lib/ime-keys';
 import { nativeAction, useNative, type NativeJob } from '../lib/native';
 import { NativeProgress } from './NativeModels';
 import { DownloadRow } from './DownloadsPanel';
-import { bytesLabel, downloadAction, ROLE_LABEL, startDownload, useDownloads, VERIFIED_LABEL, type ScanBuild, type ScanResult } from '../lib/files';
+import { bytesLabel, downloadAction, isQwen4Gguf, scanInstallTarget, ROLE_LABEL, startDownload, useDownloads, VERIFIED_LABEL, type ScanResult } from '../lib/files';
 
 interface VerifyStatus { id: string; state: 'running' | 'done' | 'error' | 'cancelled'; name: string | null; percent: number; result: ScanResult | null; error: string | null }
-const QWEN4 = 'qwen4-35b-a3b';
-const isQwen4Gguf = (b: ScanBuild) => b.family === QWEN4 && /^(UD|GSQ-RCO)-/.test(b.model);
 
 /**
  * "Use model files I have": pick a folder or one file, see what Strata found in it (by content, not by name), what is missing and where it would go, then
@@ -85,9 +84,7 @@ export function UseModelFiles({ onBack, onCustom, initialPath = '' }: { onBack: 
         setPending(true); setError('');
         try {
             const roles = scan.use.files, pictures = !!(roles.mmproj || roles.vision) && native?.visionReader === true;
-            const files = isQwen4Gguf(build) ? Object.fromEntries(Object.entries(roles).filter(([r]) => ['shard1', 'shard2', 'mmproj', 'mtp'].includes(r))) : undefined;
-            const target = scan.kind === 'file' && !isQwen4Gguf(build) ? scan.path : scan.use.gguf_dir;
-            const result = await nativeAction<NativeJob>('operations', { kind: 'install', args: { family: scan.use.family, model: scan.use.model, gguf_dir: target, ...(files ? { gguf_files: files } : {}),
+            const result = await nativeAction<NativeJob>('operations', { kind: 'install', args: { family: scan.use.family, model: scan.use.model, ...scanInstallTarget(scan, scan.use),
                 ...(beside && build.prepared.length ? { prepared_beside: true } : {}), context: scan.use.family === 'inkling-2-mini' ? 32768 : (native?.catalog?.recommendation?.context ?? 32768), vision: pictures ? 'yes' : 'no', kv: 'int8', loadAfter: true } });
             setJobId(result.id);
         }
