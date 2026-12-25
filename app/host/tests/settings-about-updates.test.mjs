@@ -44,6 +44,23 @@ test('an interrupted update with no later finished one is still shown in About, 
   assert.equal(currentUpdateFailure([cut, job('d', 'update-strata', 'done', '2026-11-09T14:20:00Z')]), undefined, 'settled by a later finished update: not in About (Diagnostics keeps it)');
 });
 
+test('a newer current app check retires only the stale app notice, including after a restart (#11542)', () => {
+  const engine = job('e', 'update-engine', 'error', '2026-11-09T14:00:00Z');
+  const app = job('a', 'update-strata', 'error', '2026-11-09T14:05:00Z', { finishedAt: '2026-11-09T14:10:00Z' });
+  const check = { checkedAt: '2026-11-09T14:11:00Z', strata: { status: 'current' }, engine: { status: 'current' } };
+  const saved = JSON.stringify([engine, app]);
+  const jobs = JSON.parse(saved);
+  assert.equal(currentUpdateFailure([app], check), undefined);
+  assert.equal(currentUpdateFailure(jobs, check)?.id, 'e', 'an unresolved engine failure is still visible');
+  assert.equal(JSON.stringify(jobs), saved, 'Diagnostics keeps both records');
+  assert.equal(currentUpdateFailure([job('old', 'update-strata', 'error', app.startedAt)], check), undefined);
+  for (const checkedAt of ['2026-11-09T14:06:00Z', app.finishedAt, 'invalid'])
+    assert.equal(currentUpdateFailure([app], { ...check, checkedAt }), app);
+  assert.equal(currentUpdateFailure([{ ...app, finishedAt: 'invalid' }], check)?.id, 'a');
+  for (const status of ['available', 'unavailable', 'error', 'no-releases'])
+    assert.equal(currentUpdateFailure([app], { ...check, strata: { status } }), app);
+});
+
 test('an update that finished after the check shown asks for one new check; none before it, none without a check', () => {
   const check = '2026-11-09T14:00:00Z';
   assert.equal(updateFinishedAfter([job('u', 'update-strata', 'done', '2026-11-09T14:05:00Z')], check), 'u');
@@ -56,7 +73,7 @@ test('an update that finished after the check shown asks for one new check; none
 
 test('Settings > About uses both: the failure line and the check again, once per finished update', () => {
   const src = readFileSync(fileURLToPath(new URL('../src/components/SettingsUpdates.tsx', import.meta.url)), 'utf8');
-  assert.match(src, /currentUpdateFailure\(native\?\.jobs \?\? \[\]\)/);
+  assert.match(src, /currentUpdateFailure\(native\?\.jobs \?\? \[\], result\)/);
   assert.doesNotMatch(src, /j\.state === 'error' && \['update-strata', 'update-engine'\]\.includes\(j\.kind\)\)\.slice\(-1\)/);
   assert.match(src, /updateFinishedAfter\(native\?\.jobs \?\? \[\], result\?\.checkedAt\)/);
   assert.match(src, /rechecked\.current !== finished\) \{ rechecked\.current = finished; void check\(\); \}/);

@@ -93,7 +93,7 @@ export function SettingsUpdates() {
     </div>;
     }
     const modelEngines = native?.engine?.shapes?.map(s => s.version ? `${s.shape} ${s.version}` : s.shape).join(' · ');
-    const failure = currentUpdateFailure(native?.jobs ?? []);
+    const failure = currentUpdateFailure(native?.jobs ?? [], result);
     const rawFailureText = failure ? jobErrorText(failure, native?.jobs ?? []) : '';
     const failureText = /^A model is running, so nothing was changed\. Unload the model in Models, then press Update (?:Strata|engine) in Settings\.$/.test(rawFailureText)
         ? 'A model is running. Unload it in Models first, then try again.'
