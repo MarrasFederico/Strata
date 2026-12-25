@@ -16911,9 +16911,10 @@ _NEMO_SITE_ALIASES = {"huggingface.co": download_source.SITE_HF, "hf": download_
 
 def nemochonk_repo_sources(env=None, name: str | None = None) -> list:
     """The NemoChonk download sources for `name` (or default official packs) via nemochonk_family.sources_for_file / sources, with shipped hosts tagged by
-    download_source's site names (data/nemochonk-sources.json says "huggingface.co") and MODELSCOPE_ENDPOINT applied, as Qwen4's repo sources are."""
+    download_source's site names (data/nemochonk-sources.json says "huggingface.co"), applying HF_ENDPOINT and MODELSCOPE_ENDPOINT as for Qwen4."""
     env = os.environ if env is None else env
-    raw = nemochonk_family.sources_for_file(name, env=env, cfg=None) if name else nemochonk_family.sources(env, cfg=None)
+    raw = (nemochonk_family.sources_for_file(name, env=env, cfg=None, rehost=hf_rehost) if name
+           else nemochonk_family.sources(env, cfg=None, rehost=hf_rehost))
     out = []
     for s in raw:
         site = download_source.site_of(s)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -33,6 +34,42 @@ SHIPPED = [{"kind": "http", "site": s, "base": b, "files": {}} for s, b in BASES
 HOST = {"huggingface": "huggingface.co", "modelscope.cn": "www.modelscope.cn", "modelscope.ai": "www.modelscope.ai"}
 
 
+class ShippedSources(unittest.TestCase):
+    def test_hf_endpoint_keeps_the_site_and_revision_for_each_pack_and_tokenizer(self):
+        names = (None, F.MODEL_FILES["Compact"], F.DMTP5_FILE, F.VISION_FILE, next(iter(F.TOKENIZER_FILES)),
+                 F.CHIPS_MODEL_FILES["CHiPS-Compact"], next(iter(F.GSQRCO_FILES)))
+        for name in names:
+            with self.subTest(name=name), mock.patch.dict(os.environ, {"HF_ENDPOINT": ""}):
+                before = setup.nemochonk_repo_sources(env={}, name=name)
+                self.assertEqual(DS.site_of(before[0]), DS.SITE_HF)
+                self.assertTrue(before[0]["base"].startswith("https://huggingface.co/"))
+                os.environ["HF_ENDPOINT"] = "https://mirror.example/hub/"
+                after = setup.nemochonk_repo_sources(env={}, name=name)
+                base = before[0]["base"].replace("https://huggingface.co/", "https://mirror.example/hub/")
+                self.assertEqual(after, [dict(before[0], base=base), *before[1:]])
+
+    def test_manual_bases_stay_first_and_modelscope_keeps_its_endpoint(self):
+        manual = "https://huggingface.co/o/r/resolve/custom"
+        env = {F.SOURCE_ENV: manual, "MODELSCOPE_ENDPOINT": "https://ms.example"}
+        with mock.patch.dict(os.environ, {"HF_ENDPOINT": "https://mirror.example"}):
+            first, hf, ms = setup.nemochonk_repo_sources(env)
+            self.assertEqual(first["base"], manual)
+            self.assertTrue(hf["base"].startswith("https://mirror.example/"))
+            self.assertTrue(ms["base"].startswith("https://ms.example/"))
+
+    def test_only_shipped_file_overrides_move(self):
+        url = "https://huggingface.co/o/r/resolve/main/file"
+        other = "https://other.example/file"
+        src = {"files": {"one": url, "two": [other, url]}}
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"HF_ENDPOINT": "https://mirror.example"}):
+            shipped = Path(td) / "sources.json"
+            shipped.write_text(json.dumps({"released": True, "sources": [src]}), encoding="utf-8")
+            manual, hf = F.sources({}, {"nemochonk_source": src}, shipped, rehost=setup.hf_rehost)
+            self.assertEqual(manual["files"], src["files"])
+            mirror = "https://mirror.example/o/r/resolve/main/file"
+            self.assertEqual(hf["files"], {"one": mirror, "two": [other, mirror]})
+
+
 class Hosts(unittest.TestCase):
     def setUp(self):
         self.stack = contextlib.ExitStack()
@@ -43,7 +80,7 @@ class Hosts(unittest.TestCase):
         self.stack.enter_context(mock.patch.object(setup, "_NEMO_SAID", set()))
         env = {k: v for k, v in os.environ.items() if k not in ("STRATA_SOURCE", "MODELSCOPE_ENDPOINT", F.SOURCE_ENV, "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN")}
         self.stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
-        self.stack.enter_context(mock.patch.object(F, "sources", lambda env=None, cfg=None, shipped=None: [dict(s) for s in self.listed]))
+        self.stack.enter_context(mock.patch.object(F, "sources", lambda env=None, cfg=None, shipped=None, rehost=None: [dict(s) for s in self.listed]))
         self.listed = list(SHIPPED)
         self.measured = []
         self.paces = {}

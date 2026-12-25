@@ -806,7 +806,7 @@ SOURCE_ENV = "STRATA_NEMOCHONK_SOURCE"
 SHOW_ENV = "STRATA_NEMOCHONK_SHOW"
 
 
-def sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None) -> list[dict]:
+def sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None, rehost=None) -> list[dict]:
     """The download sources in the order they are tried: the config's "nemochonk_source", the environment's STRATA_NEMOCHONK_SOURCE (a base URL), then the shipped list when `released` is
     true.  Each is {"kind": "http", "base": url, "site": name?, "files": {name: url}?}.  A file nobody lists falls back to base + "/" + name.  Never raises on a bad file."""
     env = os.environ if env is None else env
@@ -817,7 +817,7 @@ def sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | No
     try:
         data = json.loads((shipped or SOURCES_FILE).read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("released") is True:
-            out += _normalise(data.get("sources"))
+            out += _shipped_sources(data.get("sources"), rehost)
     except (OSError, ValueError):
         pass
     return out
@@ -839,6 +839,16 @@ def shown(env: dict | None = None, cfg: dict | None = None, folder: str | os.Pat
     if released() or sources(env, cfg) or str(env.get(SHOW_ENV) or "").strip() not in ("", "0"):
         return True
     return bool(folder and local_files(folder))
+
+
+def _shipped_sources(item, rehost) -> list[dict]:
+    """Apply the mirror only to shipped URLs, keeping site labels and hand-set sources unchanged."""
+    out = _normalise(item)
+    if rehost:
+        for src in out:
+            src["base"] = rehost(src["base"])
+            src["files"] = {k: ([rehost(u) for u in v] if isinstance(v, list) else rehost(v)) for k, v in src["files"].items()}
+    return out
 
 
 def _normalise(item) -> list[dict]:
@@ -910,7 +920,7 @@ def gsqrco_released(shipped: Path | None = None) -> bool:
         return False
 
 
-def gsqrco_sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None) -> list[dict]:
+def gsqrco_sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None, rehost=None) -> list[dict]:
     """Download sources for GSQ-RCO GGUF builds: config's `nemochonk_gsqrco_source`, env STRATA_NEMOCHONK_GSQRCO_SOURCE,
     then GSQRCO_SOURCE_BASE / data/nemochonk-sources.json `gsqrco_sources` when `gsqrco_released` is true."""
     env = os.environ if env is None else env
@@ -924,7 +934,7 @@ def gsqrco_sources(env: dict | None = None, cfg: dict | None = None, shipped: Pa
         try:
             data = json.loads((shipped or SOURCES_FILE).read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("gsqrco_released") is True:
-                out += _normalise(data.get("gsqrco_sources"))
+                out += _shipped_sources(data.get("gsqrco_sources"), rehost)
         except (OSError, ValueError):
             pass
     return out
@@ -952,7 +962,7 @@ def chips_released(shipped: Path | None = None) -> bool:
         return False
 
 
-def chips_sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None) -> list[dict]:
+def chips_sources(env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None, rehost=None) -> list[dict]:
     """Download sources for Kujirachan's CHiPS-Abliterated .strata packs: config's `nemochonk_chips_source`, env STRATA_NEMOCHONK_CHIPS_SOURCE,
     then data/nemochonk-sources.json `chips_sources` when `chips_released` is true."""
     env = os.environ if env is None else env
@@ -963,17 +973,17 @@ def chips_sources(env: dict | None = None, cfg: dict | None = None, shipped: Pat
     try:
         data = json.loads((shipped or SOURCES_FILE).read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("chips_released") is True:
-            out += _normalise(data.get("chips_sources"))
+            out += _shipped_sources(data.get("chips_sources"), rehost)
     except (OSError, ValueError):
         pass
     return out
 
 
-def sources_for_file(name: str, env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None) -> list[dict]:
+def sources_for_file(name: str, env: dict | None = None, cfg: dict | None = None, shipped: Path | None = None, rehost=None) -> list[dict]:
     """The download sources for a single file: CHiPS-Abliterated .strata packs use `chips_sources`; GSQ-RCO GGUF files use `gsqrco_sources`; official .strata packs and tokenizer files use `sources`."""
     if is_chips_file(name):
         env_map = os.environ if env is None else env
-        out = chips_sources(env_map, cfg, shipped)
+        out = chips_sources(env_map, cfg, shipped, rehost=rehost)
         if not out:
             out += _normalise((cfg or {}).get("nemochonk_source"))
             if env_map.get(SOURCE_ENV):
@@ -981,14 +991,14 @@ def sources_for_file(name: str, env: dict | None = None, cfg: dict | None = None
         return out
     if name in GSQRCO_FILES or is_gsqrco_path(name):
         env_map = os.environ if env is None else env
-        out = gsqrco_sources(env_map, cfg, shipped)
+        out = gsqrco_sources(env_map, cfg, shipped, rehost=rehost)
         if not out:
             # custom manual base URL (config nemochonk_source / STRATA_NEMOCHONK_SOURCE) also works for local mirrors
             out += _normalise((cfg or {}).get("nemochonk_source"))
             if env_map.get(SOURCE_ENV):
                 out += _normalise(env_map[SOURCE_ENV])
         return out
-    return sources(env, cfg, shipped)
+    return sources(env, cfg, shipped, rehost=rehost)
 
 
 #: The folder serve reads for a NemoChonk .strata pack: the converted tokenizer (vocab.json, merges.txt, token_type.json, tokenizer.json, chat_template.jinja) that serve writes at its start
