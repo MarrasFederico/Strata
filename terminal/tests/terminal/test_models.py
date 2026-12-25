@@ -106,6 +106,30 @@ class ModelInventoryTests(unittest.TestCase):
         self.assertEqual(code, 5)
         self.assertFalse(error["ok"])
 
+    def test_model_path_is_checked_even_when_the_run_config_remains(self):
+        for name in ("tekken.json", "tokenizer.json", "chat_template.jinja"):
+            (self.root / "tokenizer" / name).write_bytes(b"placeholder")  # NemoChonk
+        cfg = json.loads(self.config.read_text(encoding="utf-8"))
+
+        def inventory(arch, path):
+            cfg.update(arch=arch, args=["--model", path])
+            self.config.write_text(json.dumps(cfg), encoding="utf-8")
+            code, listed = self.command("list", "--installed")
+            self.assertEqual(code, 0)
+            return listed["models"][0]
+
+        for arch in ("qwen4exp_q4_lite", "ling32", "nemochonk"):
+            with self.subTest(arch=arch):
+                model = self.root / "weights.strata"
+                model.write_bytes(b"weights")
+                self.assertEqual(inventory(arch, model.name)["component_status"], "present")
+                model.unlink()
+                row = inventory(arch, model.name)
+                self.assertEqual(row["component_status"], "missing_or_invalid")
+                self.assertEqual(row["missing"], [{"part": "model", "file": model.name, "status": "missing"}])
+        # NemoChonk also accepts the original safetensors folder.
+        self.assertEqual(inventory("nemochonk", str(self.root / "pack"))["component_status"], "present")
+
     def test_invalid_ids_and_symlink_configs_are_rejected(self):
         code, error = self.command("inspect", "../demo")
         self.assertEqual(code, 2)

@@ -363,6 +363,9 @@ def inspect(config_path: Path | None, *, profile_id: str | None = None, live: bo
     args = cfg["args"]
     for index, arg in enumerate(args):
         kind = PATH_FLAGS.get(arg)
+        # The .strata tiers name their weights with --model. A run config may outlive that file (#11572).
+        if arg == "--model" and cfg.get("arch") in ("qwen4exp_q4_lite", "ling32", "nemochonk"):
+            kind = "file"
         if kind is None:
             continue
         if index + 1 >= len(args):
@@ -381,9 +384,12 @@ def inspect(config_path: Path | None, *, profile_id: str | None = None, live: bo
                 except ValueError:
                     pass
             kind = "file"
+        path = _location(raw, cfg, config_path, active_engine_dir=active_engine_dir)
+        if arg == "--model" and cfg.get("arch") == "nemochonk" and path.is_dir():
+            kind = "directory"                          # the original safetensors folder is also a valid input
         # The MTP layer is one of two drafters, never both: a model whose drafter is DFlash2, or Off, has no layer on disk, and the run config keeps `--mtp <folder>`
         # for a later switch to the MTP. Its absence then does not make the model unusable (strata_control/drafting.py loads the drafter that is there).
-        components.append(_item(arg.lstrip("-"), _location(raw, cfg, config_path, active_engine_dir=active_engine_dir), kind, required=not (arg == "--mtp" and not _drafter_needs_mtp(cfg))))
+        components.append(_item(arg.lstrip("-"), path, kind, required=not (arg == "--mtp" and not _drafter_needs_mtp(cfg))))
 
     vision = cfg.get("vision")
     if isinstance(vision, dict):
