@@ -490,9 +490,27 @@ class SplitArtifactTests(unittest.TestCase):
     def test_truncated_shard(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             paths = split_model(Path(tmp))
+            size = paths[2].stat().st_size
             paths[2].write_bytes(paths[2].read_bytes()[:-64])
-            with self.assertRaisesRegex(ValueError, "truncated tensor"):
+            with self.assertRaises(ValueError) as caught:
                 iq_pack.Model(paths[0])
+            self.assertIn(f"{paths[2].name}: truncated tensor blk.1.ffn_up_exps.weight (Q8_0)", str(caught.exception))
+            self.assertIn(f"need at least {size} bytes, file has {size - 64}", str(caught.exception))
+
+    def test_unsupported_tensor_shape(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            path = Path(tmp) / "trunk40.gguf"
+            writer = GGUFWriter(path, "qwen4exp")
+            # A full Q8_0 block in the file, but the header declares only 31 elements.
+            writer.add_tensor("token_embd.weight", np.zeros(17, np.int16), raw_shape=(31,), raw_dtype=Q.Q8_0)
+            writer.write_header_to_file()
+            writer.write_kv_data_to_file()
+            writer.write_tensors_to_file()
+            writer.close()
+            with self.assertRaises(ValueError) as caught:
+                iq_pack.Model(path)
+            self.assertIn("unsupported tensor type or shape for token_embd.weight (Q8_0, shape [31])", str(caught.exception))
+            self.assertNotIn("truncated", str(caught.exception))
 
     def test_wrong_type_or_shape_leaves_the_pack_alone(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

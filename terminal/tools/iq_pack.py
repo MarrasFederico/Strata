@@ -165,8 +165,13 @@ class Model:
             mm = np.memmap(p, dtype=np.uint8, mode="r")
             for t in g.tensors:
                 size = t.expected_bytes()
-                if size is None or g.data_start + t.offset + size > mm.size:
-                    raise ValueError(f"{p.name}: unsupported or truncated tensor {t.name}")
+                if size is None:
+                    raise ValueError(f"{p.name}: unsupported tensor type or shape for {t.name} "
+                                     f"({t.type_name}, shape {t.shape})")
+                end = g.data_start + t.offset + size
+                if end > mm.size:
+                    raise ValueError(f"{p.name}: truncated tensor {t.name} ({t.type_name}): "
+                                     f"need at least {end} bytes, file has {mm.size}")
                 if t.name in self.where:
                     raise ValueError(f"{p.name}: duplicate tensor {t.name}")
                 self.where[t.name] = (g, t, mm, p)
