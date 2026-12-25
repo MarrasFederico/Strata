@@ -213,6 +213,33 @@ class Install(unittest.TestCase):
         code, out, cfg, asked = install(ram, found, argv, extra=extra)
         return code, out, cfg, calls, libs
 
+    @unittest.skipIf(sys.platform == "darwin", "a Mac uses its own installer")
+    def test_arc_display_does_not_hide_shape_engine_cards(self):
+        arc = [{"name": "Intel Arc A310", "vram_gb": 4.0, "index": 0}]
+        for family, handler in (("glimmer", "glimmer_intel_setup"), ("ling-3.2-air", "ling32_intel_setup"),
+                                ("nemochonk", "nemochonk_intel_setup"), ("deepseek41", "dsv41_intel_setup"),
+                                ("qwen4-35b-a3b", "intel_control_setup")):
+            argv = ["--check", "--family", family]
+            with mock.patch.object(setup, "ling32_intel_cards", return_value=arc), \
+                    mock.patch.object(setup, handler, return_value=11):
+                for cards, flags in (([V100.copy(), card(1, "Tesla P100", 16.0, "60")], ["--gpu", "0"]),
+                                     ([V100.copy()], [])):
+                    with self.subTest(family=family, flags=flags):
+                        code, out, *_ = self.run_setup(128.0, cards, argv + flags)
+                        self.assertEqual(code, 0, out)
+                        self.assertIn("CUDA 12:", out)
+                with self.subTest(family=family, gpu="AMD"):
+                    # The installed main engine's verdict does not apply to a shape engine (#11165).
+                    amd = {"index": 0, "name": "Radeon RX 7900 XTX", "arch": "gfx1100", "vram_gb": 24.0,
+                           "vendor": "amd", "driver": "amdgpu", "cannot_run": "main engine lacks gfx1100"}
+                    code, out, *_ = install(128.0, [], argv, extra=[mock.patch.object(setup, "amd_gpus", return_value=[amd])])
+                    self.assertEqual(code, 0, out)
+                    self.assertIn("Radeon RX 7900 XTX", out)
+                for cards, flags in (([V100.copy()], ["--backend", "sycl"]), ([card(0, "GTX 980", 4.0, "52")], []), ([], [])):
+                    with self.subTest(family=family, cards=cards, flags=flags):
+                        code, *_ = self.run_setup(128.0, cards, argv + flags)
+                        self.assertEqual(code, 11)
+
     def test_a_v100_alone_gets_the_cuda12_engine(self):
         code, out, cfg, calls, libs = self.run_setup(95.0, [V100], argv_for("qwen", "IQ3_XXS"))
         self.assertEqual(code, 0, out[-3000:])

@@ -2402,6 +2402,15 @@ def gpu_problem(g, together=False):
     return None
 
 
+def intel_only_usable_card(a):
+    """Check the shape engine's alternatives before OLD_GPUS is set later in setup."""
+    found = gpus()
+    if any(gpu_problem(g) is None for g in found) or any(amd_shape_problem(g) is None for g in amd_gpus()):
+        return False
+    return not old_gpus_opt_in(found, named_gpus(a.gpu, a.gpus), a.cuda,
+                               ling=a.family in LING32_FAMILIES, qwen4=a.family in QWEN4_FAMILIES)
+
+
 def gpu_rank(g):
     """The order cards share a model in: the newest generation first (it gets the first layers and most of the
     work), then the most VRAM."""
@@ -17678,23 +17687,23 @@ def main() -> int:
             return mac_control_setup(a)
     if a.family in LING32_FAMILIES and a.backend in (None, "sycl"):       # Ling on an Intel Arc card: asked for (--backend sycl), or the only usable card of this PC
         intel = ling32_intel_cards()
-        if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
+        if a.backend == "sycl" or (intel and intel_only_usable_card(a)):
             return ling32_intel_setup(a, intel)
     if a.family in NEMOCHONK_FAMILIES and a.backend in (None, "sycl"):       # NemoChonk on an Intel Arc card: asked for (--backend sycl), or the only usable card of this PC
         intel = ling32_intel_cards()
-        if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
+        if a.backend == "sycl" or (intel and intel_only_usable_card(a)):
             return nemochonk_intel_setup(a, intel)
     if a.family in GLIMMER_FAMILIES and a.backend in (None, "sycl"):
         intel = ling32_intel_cards()
-        if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
+        if a.backend == "sycl" or (intel and intel_only_usable_card(a)):
             return glimmer_intel_setup(a, intel)
     if a.family in DSV41_FAMILIES and a.backend in (None, "sycl"):
         intel = ling32_intel_cards()
-        if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
+        if a.backend == "sycl" or (intel and intel_only_usable_card(a)):
             return dsv41_intel_setup(a, intel)
     if a.family in QWEN4_FAMILIES and a.backend in (None, "sycl"):
         intel = ling32_intel_cards()
-        if a.backend == "sycl" or (intel and not any(gpu_problem(g) is None for g in gpus()) and not any(amd_problem(g) is None for g in amd_gpus())):
+        if a.backend == "sycl" or (intel and intel_only_usable_card(a)):
             a.backend = "sycl"
             return intel_control_setup(a)
     if a.backend == "sycl":                            # Intel Arc: the app / Terminal's installer mode prepares the files and writes the config; a checkout builds from source
