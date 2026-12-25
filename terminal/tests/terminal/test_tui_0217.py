@@ -548,6 +548,28 @@ class At80Columns(unittest.TestCase):
 
 
 class StartRowAt80(Base):
+    def test_long_names_and_models_stay_aligned_and_visible(self):
+        long_name = "Coding-preset-name-with-length-33"
+        store.save(S.LaunchSettings(name="Short", family="glimmer", model="GSQ-RCO-IQ3_S", context=131072, parallel=1, last_used="2026-11-12 10:00"))
+        store.save(S.LaunchSettings(name=long_name, family="qwen4-35b-a3b", model="UD-Q4_K_XL", context=131072, parallel=1, last_used="2026-11-12 10:00"))
+
+        async def case(app, pilot, ctx):
+            text = text_of(app)
+            self.assertIn(f"Qwen4 {long_name}", text)
+            row = next(line for line in text.splitlines() if long_name in line)
+            self.assertIn("UD-Q4_K_XL", row)
+            self.assertIn("last used 11-12", row)
+            self.assertLessEqual(len(row), 120)
+        small(self, case, make_ctx(), size=(120, 36))
+
+        code, out, err = run_cli(["launch", "--list-presets"])
+        self.assertEqual(code, 0, err)
+        lines = out.splitlines()
+        short_row = next(line for line in lines if line.startswith("Short "))
+        long_row = next(line for line in lines if line.startswith(long_name + " "))
+        self.assertEqual(short_row.index("Meta Muse-Glimmer"), long_row.index("Qwen "))
+        self.assertEqual(short_row.index("128K"), long_row.index("128K"))
+
     def test_same_quant_presets_show_the_family_in_both_lists(self):
         for name, family in (("One", "glimmer"), ("Two", "qwen4-35b-a3b")):
             store.save(S.LaunchSettings(family=family, model="UD-Q4_K_XL", context=262144, parallel=1), name)

@@ -324,19 +324,33 @@ class StartScreen(Base):
     def reload(self, keep: int | None = None) -> None:
         self.presets = store.list_presets()
         columns, with_used = self.preset_columns()
-        items: list[Item] = []
+        # Only use spare cells for family labels. Reserve the cursor and the flexible last-used column.
+        base = columns[0][1]
+        spare = max(0, self.width() - 2 - sum(w for _, w in columns) - (17 if with_used else 0))
+        width = base
+        rows = []
         for p in self.presets:
+            name = str(p.name or "?")
+            family = store.family_label(p, compact=True)
+            prefix = family + " " if family and not name.casefold().startswith(family.casefold()) else ""
+            if prefix:
+                width = max(width, min(base + len(prefix), len(prefix) + len(name) + 1))
+            rows.append((p, name, prefix))
+        width = min(width, base + spare)
+        columns[0] = (columns[0][0], width)
+        dots = "…" if self.g.unicode else "."
+        items: list[Item] = []
+        for p, name, prefix in rows:
             sm = store.summary(p)
             is_hy4 = p.family == "hy4-flash"
             is_native_strata = p.family in ("hy4-flash", "inkling-2-mini")
             req = "1 request" if is_hy4 else ((f"{p.parallel} request" + ("s" if p.parallel != 1 else "")) if p.parallel else "fit to card")
             tuned = "built-in" if is_native_strata else (f"tuned {p.tuned_at[5:]}" if p.is_tuned and p.tuned_at else "not tuned")
             used = f"last used {p.last_used[5:10]}" if p.last_used else "not used yet"
-            name = str(p.name or "?")
-            family = store.family_label(p, compact=True)
-            if family and not name.casefold().startswith(family.casefold()):
-                # Keep the quant column intact and the suffix of auto-numbered names visible.
-                name = family + " " + middle_shorten(name, columns[0][1] - len(family) - 2, "…" if self.g.unicode else ".")
+            # Keep the suffix of auto-numbered names visible.
+            room = width - len(prefix) - 1
+            if prefix and room >= 3:
+                name = prefix + middle_shorten(name, room, dots)
             cells = [name, str(sm["model"]), S.context_label(p.context), req, Cell(tuned, MUTE if (not p.is_tuned and not is_native_strata) else ""), Cell(used, MUTE)]
             items.append(Item(cells if with_used else cells[:-1], key=("preset", p.name)))
         items.append(Item([Cell("Set up from the beginning", "")], key=("new", None)))

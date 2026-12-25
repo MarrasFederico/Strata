@@ -1076,17 +1076,22 @@ def run_launch(a: argparse.Namespace) -> int:
             elif not items:
                 _say("No saved presets yet. Save one with: strata launch --model ... --save-preset NAME")
             else:
+                rows = []
                 for i in items:
                     sm = store.summary(i)
                     family = store.family_label(i)
-                    model = f"{family} {sm['model']}" if family else sm["model"]
+                    model = f"{family} {sm['model']}" if family else str(sm["model"])
                     is_hy4 = i.family == "hy4-flash"
                     is_native = i.family in ("hy4-flash", "inkling-2-mini")
                     req = "1 request" if is_hy4 else ((str(i.parallel) + ' request' + ('s' if i.parallel != 1 else '')) if i.parallel else 'fit to card')
                     tuned = "built-in" if is_native else (('tuned ' + (i.tuned_at or '')) if i.is_tuned else 'not tuned')
-                    _say(f"{i.name:<28} {model:<38} {S.context_label(i.context):<6} "
+                    rows.append((str(i.name or ""), model, S.context_label(i.context), req, tuned, i.last_used or ""))
+                name_w = max(28, *(len(r[0]) for r in rows))
+                model_w = max(38, *(len(r[1]) for r in rows))
+                for name, model, ctx, req, tuned, used in rows:
+                    _say(f"{name:<{name_w}} {model:<{model_w}} {ctx:<6} "
                          f"{req:<14} "
-                         f"{tuned:<16} {i.last_used or ''}")
+                         f"{tuned:<16} {used}")
             return 0
         if a.delete_preset:
             store.delete(a.delete_preset)
