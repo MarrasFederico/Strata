@@ -13,7 +13,7 @@ from strata_cli.launch import settings as S
 from strata_cli.launch.runner import Runner
 from strata_control import drafting, drafting_fetch
 from tests.terminal.launch_support import HW_12, Home, catalog
-from tests.terminal.launch_support import text_of
+from tests.terminal.launch_support import run_cli, text_of
 from strata_cli.launch import store
 from tests.terminal.test_fix2_tui_0216 import goto, small
 from tests.terminal.test_launch_tui import Base, make_ctx
@@ -548,6 +548,27 @@ class At80Columns(unittest.TestCase):
 
 
 class StartRowAt80(Base):
+    def test_same_quant_presets_show_the_family_in_both_lists(self):
+        for name, family in (("One", "glimmer"), ("Two", "qwen4-35b-a3b")):
+            store.save(S.LaunchSettings(family=family, model="UD-Q4_K_XL", context=262144, parallel=1), name)
+
+        async def case(app, pilot, ctx):
+            rows = text_of(app).splitlines()
+            for name, family in (("One", "Muse-Glimmer"), ("Two", "Qwen4")):
+                row = next(line for line in rows if name in line)
+                self.assertIn(family, row)
+                self.assertIn("UD-Q4_K_XL", row)
+                self.assertIn("not tuned", row)
+                self.assertLessEqual(len(row), 80)
+        small(self, case, make_ctx())
+
+        code, out, err = run_cli(["launch", "--list-presets"])
+        self.assertEqual(code, 0, err)
+        for name, family in (("One", "Muse-Glimmer 1.5 30B"), ("Two", "Qwen4-35B-A3B")):
+            row = next(line for line in out.splitlines() if line.startswith(name + " "))
+            self.assertIn(family, row)
+            self.assertIn("UD-Q4_K_XL", row)
+
     def test_the_preset_row_is_whole_and_the_header_has_free(self):
         store.save(S.LaunchSettings(name="IQ3_XXS 128K", family="qwen", model="IQ3_XXS", context=131072, parallel=1, tuned_preset="x", tuned_at="2026-10-16", last_used="2026-11-12 10:00"))
         store.save(S.LaunchSettings(name="Coder 64K", family="coder", model="IQ1_M", context=65536, parallel=2))

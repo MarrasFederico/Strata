@@ -332,7 +332,12 @@ class StartScreen(Base):
             req = "1 request" if is_hy4 else ((f"{p.parallel} request" + ("s" if p.parallel != 1 else "")) if p.parallel else "fit to card")
             tuned = "built-in" if is_native_strata else (f"tuned {p.tuned_at[5:]}" if p.is_tuned and p.tuned_at else "not tuned")
             used = f"last used {p.last_used[5:10]}" if p.last_used else "not used yet"
-            cells = [p.name or "?", str(sm["model"]), S.context_label(p.context), req, Cell(tuned, MUTE if (not p.is_tuned and not is_native_strata) else ""), Cell(used, MUTE)]
+            name = str(p.name or "?")
+            family = store.family_label(p, compact=True)
+            if family and not name.casefold().startswith(family.casefold()):
+                # Keep the quant column intact and the suffix of auto-numbered names visible.
+                name = family + " " + middle_shorten(name, columns[0][1] - len(family) - 2, "…" if self.g.unicode else ".")
+            cells = [name, str(sm["model"]), S.context_label(p.context), req, Cell(tuned, MUTE if (not p.is_tuned and not is_native_strata) else ""), Cell(used, MUTE)]
             items.append(Item(cells if with_used else cells[:-1], key=("preset", p.name)))
         items.append(Item([Cell("Set up from the beginning", "")], key=("new", None)))
         items.append(Item([Cell("Use model files I already have", "")], key=("own", None)))

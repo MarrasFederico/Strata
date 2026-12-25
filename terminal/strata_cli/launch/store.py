@@ -164,6 +164,35 @@ def touch_used(name: str) -> None:
         save(s, name)
 
 
+# Preset lists must work without setup.py, a hardware probe or the model files.
+# The shorter names leave room for the preset name in an 80-column window.
+def family_label(s: LaunchSettings, *, compact: bool = False) -> str:
+    if not isinstance(s.family, str) or not s.family or (s.model_path and not s.model):
+        return ""
+    from strata_control import (dsv41_family, glimmer_family, hy4_family, inkling_family,
+                                ling32_family, nemochonk_family, qwen4_family)
+
+    labels = {
+        "qwen": ("Qwen3.8", "Qwen3.8-Flash-Next"),
+        "swift": ("Swift 1.5", "Swift 1.5"),
+        "coder": ("Q3.8-Coder", "Qwen3.8-Flash-Next Coder"),
+        "unsloth": ("Q3.8-Unsloth", "Qwen3.8-Flash-Next (Unsloth)"),
+        "gyro": ("Q3.8-Gyro", "Qwen3.8-Flash-Next (Gyro)"),
+        "nvfp4": ("Q3.8-NVFP4", "Qwen3.8-Flash-Next (NVFP4)"),
+        "qwen36": ("Qwen3.6", "Qwen3.6-35B-A3B"),
+        "ornith": ("Ornith-1.5", "Ornith-1.5-35B-A3B"),
+        qwen4_family.FAMILY: ("Qwen4", qwen4_family.TITLE),
+        ling32_family.FAMILY: ("Ling-3.2-Air", ling32_family.TITLE),
+        nemochonk_family.FAMILY: ("NemoChonk", nemochonk_family.TITLE),
+        hy4_family.FAMILY: ("Hy4-Flash", hy4_family.TITLE),
+        glimmer_family.FAMILY: ("Muse-Glimmer", glimmer_family.TITLE),
+        dsv41_family.FAMILY: ("DeepSeek-V4.1", dsv41_family.TITLE),
+        inkling_family.FAMILY: ("Inkling-2", inkling_family.TITLE),
+    }
+    short, title = labels.get(s.family, (s.family, s.family))
+    return short if compact else title
+
+
 def summary(s: LaunchSettings) -> dict[str, Any]:
     """The columns of the start screen."""
     return {"name": s.name, "model": s.model or ("own files" if s.model_path else "-"),
