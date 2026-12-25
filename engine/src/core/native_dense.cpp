@@ -820,8 +820,15 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
         } else {
             weights_.reserve(weights_.size() + pending.size());
         }
-        uint64_t packed_bytes = 0, inplace_bytes = 0;
-        size_t packed_count = 0, inplace_count = 0;
+        struct PackedCopies {
+            const char* setting;
+            uint64_t bytes = 0;
+            size_t count = 0;
+            void add(uint64_t n) { bytes += n; ++count; }
+        };
+        PackedCopies q8{"STRATA_Q8_PACKED"}, q6{"STRATA_Q6_PACKED"}, q45{"STRATA_Q45_PACKED"};
+        uint64_t inplace_bytes = 0;
+        size_t inplace_count = 0;
         for (auto& item : pending) {
             item.ref->native_data = item.data_ptr;
             item.ref->native_type = item.type;
@@ -838,23 +845,38 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                 if (item.type == 14) {
                     strata::kernels::native_q6_k_packed_register(item.data_ptr, pp, (int) item.ref->ne0,
                                                                  (int) item.ref->ne1);
+                    q6.add(strata::kernels::native_q6_k_packed_bytes((int) item.ref->ne0, (int) item.ref->ne1));
                 } else if (item.type == 12 || item.type == 13 || item.type == 23) {
                     strata::kernels::native_q45_k_packed_register(item.type, item.data_ptr, pp,
                                                                   (int) item.ref->ne0, (int) item.ref->ne1);
+                    q45.add(strata::kernels::native_q45_k_packed_bytes(item.type, (int) item.ref->ne0, (int) item.ref->ne1));
                 } else {
                     strata::kernels::native_q8_0_packed_register(item.data_ptr, pp, (int) item.ref->ne0,
                                                                  (int) item.ref->ne1);
+                    q8.add(item.bytes);
                 }
                 packed_keys_.push_back(item.data_ptr);
-                packed_bytes += item.bytes;
-                ++packed_count;
                 if (item.packed) weights_.push_back(item.packed.release());
             }
             if (item.data) weights_.push_back(item.data.release());
         }
-        if (packed_count)
-            std::fprintf(stderr, "native dense: packed %zu decode matrices (Q8_0/Q6_K/Q5_K/Q4_K/IQ4_XS, +%.1f MiB)\n",
-                         packed_count, packed_bytes / 1048576.0);
+        // A switch may be enabled even if no matrix was packed (shape or VRAM guard).
+        const size_t packed_count = q8.count + q6.count + q45.count;
+        if (packed_count) {
+#if !defined(STRATA_USE_HIP)
+            const char* sm60 = std::getenv("STRATA_Q8_SM60");
+            if (sm60 && std::strcmp(sm60, "1") == 0) q8.setting = "STRATA_Q8_SM60";
+#endif
+            const bool mixed = (q8.count > 0) + (q6.count > 0) + (q45.count > 0) > 1;
+            if (mixed)
+                std::fprintf(stderr, "native dense: packed %zu decode matrices (mixed, +%.1f MiB)\n",
+                             packed_count, (q8.bytes + q6.bytes + q45.bytes) / 1048576.0);
+            for (const auto& pack : {q8, q6, q45}) {
+                if (!pack.count) continue;
+                std::fprintf(stderr, "%s%zu decode %s (%s, +%.1f MiB)\n", mixed ? "  " : "native dense: packed ",
+                             pack.count, pack.count == 1 ? "matrix" : "matrices", pack.setting, pack.bytes / 1048576.0);
+            }
+        }
         if (inplace_count)
             std::fprintf(stderr, "native dense: STRATA_Q8_INPLACE=1 packed %zu Q8_0 matrices in-place (%.1f MiB, +0.0 MiB VRAM)\n",
                          inplace_count, inplace_bytes / 1048576.0);
