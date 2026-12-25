@@ -242,6 +242,16 @@ def cached_offers(root: Path | None = None) -> dict:
         engine = None
     if engine and installed and _version_key(str(engine)) <= _version_key(installed):
         engine = None
+    # The desktop can finish installing the app after Control has saved its check.
+    running = os.environ.get("STRATA_APP_VERSION", "").strip()
+    if app and running:
+        from strata_control import feed
+
+        try:
+            if feed.app_version_key(app) <= feed.app_version_key(running):
+                app = None
+        except (feed.FeedError, ValueError):
+            pass  # Leave the offer alone when the versions cannot be compared.
     return {"engine": engine or None, "app": app or None, "shapes": _cached_shape_offers(last, base)}
 
 

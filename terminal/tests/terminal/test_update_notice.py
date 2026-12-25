@@ -71,6 +71,21 @@ class Cached(UpdaterCase):
         self.remember(engine="0.1.56", engine_installed="0.1.44")
         self.assertIsNone(engine_update.notice(self.components))
 
+    def test_cached_app_offer_after_an_app_update(self):
+        self.install_current("0.1.45")
+        self.remember(engine="0.1.56", app="0.2.42")
+        for running, expected in (("0.2.42", None), ("0.2.43", None), ("0.2.42.0", None),
+                                  ("0.2.41", "0.2.42"), ("0.2.42-beta", "0.2.42"),
+                                  ("dev", "0.2.42"), (None, "0.2.42")):
+            with self.subTest(running=running), mock.patch.dict(os.environ):
+                if running is None:
+                    os.environ.pop("STRATA_APP_VERSION", None)
+                else:
+                    os.environ["STRATA_APP_VERSION"] = running
+                offers = ec.app_offers(self.components)
+                self.assertEqual(offers["app"], expected)
+                self.assertEqual(offers["engine"], "0.1.56")
+
     def test_reading_the_line_touches_no_network(self):
         self.install_current("0.1.45")
         self.remember(engine="0.1.56")
