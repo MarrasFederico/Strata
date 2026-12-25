@@ -29,7 +29,11 @@
 #pragma once
 
 #include <algorithm>
+#include <cerrno>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 
 namespace strata::metal_engine {
 
@@ -50,6 +54,20 @@ struct ArenaMem {
 };
 
 constexpr double kGB = 1e9;
+
+// STRATA_METAL_PRESSURE_RELEASE_GB: zero disables only the wired-memory trigger.
+inline double idle_pressure_bytes(const char* setting = std::getenv("STRATA_METAL_PRESSURE_RELEASE_GB")) {
+    if (!setting || !*setting) return kGB;
+    char* end = nullptr; errno = 0;
+    const double gb = std::strtod(setting, &end);
+    if (errno == ERANGE || end == setting || *end || !std::isfinite(gb) || std::signbit(gb) || gb >= static_cast<double>(UINT64_MAX) / kGB)
+        return kGB;
+    return gb * kGB;
+}
+
+inline bool idle_release_due(int level, uint64_t growth, double threshold) {
+    return level >= 4 || (threshold > 0 && growth > threshold);
+}
 
 // Why a cap at all.  macOS keeps a floor of file cache (vm.vm_page_filecache_min: 37.2 GB, 27% of the 128 GB M5 Max) and,
 // when anonymous memory wants more than the rest, compresses the anonymous pages (then swaps) instead of dropping file

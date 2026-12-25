@@ -15,6 +15,18 @@ static void check(bool ok, const char* what, double got) {
 }
 
 int main() {
+    // A rise from 97.9 to 100.3 GB while idle at normal pressure.
+    const uint64_t growth = 2400000000ULL;
+    const double threshold = idle_pressure_bytes(nullptr);
+    check(threshold == kGB && idle_release_due(1, growth, threshold), "idle: default releases after a 2.4 GB rise", growth);
+    check(!idle_release_due(2, 1000000000, threshold) && idle_release_due(1, 1000000001, threshold),
+          "idle: strictly over one GB by default", threshold);
+    check(!idle_release_due(1, growth, idle_pressure_bytes("2.5")), "idle: custom threshold", growth);
+    check(!idle_release_due(1, growth, idle_pressure_bytes("0")), "idle: wired growth disabled", growth);
+    check(idle_release_due(4, 0, idle_pressure_bytes("0")), "idle: critical pressure still releases", 0);
+    for (const char* bad : {"", "-1", "-0", "nan", "inf", "0GB", "1e-500", "1e300"})
+        check(idle_pressure_bytes(bad) == kGB, "idle: invalid threshold uses the default", idle_pressure_bytes(bad));
+
     // the M5 Max as it froze: 137.4 GB RAM, 115.4 GB working set, 7.0 GB allocated, 97.7 GB available
     ArenaMem m5{137.4 * kGB, 115.4 * kGB, 7.0 * kGB, 97.7 * kGB};
     check(std::fabs(arena_keep(m5) - 0.15 * 137.4 * kGB) < 1e6, "M5 Max: macOS keeps 15% of the RAM (20.6 GB)", arena_keep(m5));

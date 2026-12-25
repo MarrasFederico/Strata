@@ -5995,21 +5995,20 @@ Window* g_the_window = nullptr;
 // STRATA_METAL_IDLE_RELEASE_MS)
 bool idle_release() { return g_the_window != nullptr && g_the_window->stream_release(); }
 bool idle_refill() { return g_the_window != nullptr && g_the_window->stream_refill(); }
-// Another process needs memory: the wired total grew by STRATA_METAL_PRESSURE_RELEASE_GB over its low point since the
-// last request (another model loading onto the GPU), or macOS reports critical pressure. Not "warn": a resident model
-// alone holds a 64 GB Mac at warn, which would release it after every reply.
+// Wired memory is system-wide. Its rise since the last request can include this model's own pages.
+// macOS critical pressure always counts, even when the wired-memory trigger is disabled.
 bool idle_pressure(uint64_t& wired_low) {
-    const double grow = 1.0;   // GB over the low point
-    if (grow <= 0) return false;
+    static const double threshold = idle_pressure_bytes();
     int level = 0;
     size_t len = sizeof level;
     sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &len, nullptr, 0);
-    vm_statistics64_data_t v;
+    vm_statistics64_data_t v{};
     mach_msg_type_number_t c = HOST_VM_INFO64_COUNT;
-    host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t) &v, &c);
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t) &v, &c) != KERN_SUCCESS)
+        return idle_release_due(level, 0, threshold);
     const uint64_t wired = (uint64_t) v.wire_count * vm_page_size;
     wired_low = std::min(wired_low, wired);
-    const bool hit = level >= 4 || wired > wired_low + (uint64_t) (grow * 1e9);
+    const bool hit = idle_release_due(level, wired - wired_low, threshold);
     if (hit) std::fprintf(stderr, "strata metal: memory wanted elsewhere (pressure level %d, wired %.1f GB, %.1f GB over its low)\n",
                           level, wired / 1e9, ((double) wired - (double) wired_low) / 1e9);
     return hit;

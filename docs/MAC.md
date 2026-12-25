@@ -317,6 +317,7 @@ For testing. All are off unless set; the defaults are described above.
 | `STRATA_METAL_STREAM=1` / `=0` | Stream the experts from the SSD even when the pack fits / never (the default decides by size) |
 | `STRATA_METAL_CONTIG=0` | Streaming: read the model file even when the experts' copy is there |
 | `STRATA_METAL_ARENA_GB=N`, `STRATA_METAL_KEEP_FREE_GB=N` | Streaming: the arena's size, or the memory left to macOS |
+| `STRATA_METAL_PRESSURE_RELEASE_GB=N` | When idle with a resident model or a fixed arena, release it if system-wide wired memory rises by more than N decimal GB above its idle low (default 1). Set 0 to ignore this rise. Critical pressure still triggers release. Keeping the model resident can leave less memory for other apps. |
 | `STRATA_METAL_LEAVE_SHARE=0.4` | Streaming, 64 GB or more: the share of the RAM left to macOS when the footprint cap is set |
 | `STRATA_METAL_WIRE_ARENA=0` | Streaming, 64 GB or more: leave the filled arena pageable (default: wired) |
 | `STRATA_METAL_IGNORE_REPACK=1` | Start although a model repack or setup's preparation is running (the engine refuses by default) |

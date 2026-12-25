@@ -51892,6 +51892,36 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_METAL_PRESSURE_RELEASE_GB",
+   "backends": [
+    "metal"
+   ],
+   "reads": [
+    {
+     "file": "engine/metal/src/engine/arena_budget.h",
+     "line": 59,
+     "backend": "metal",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "float",
+   "default_state": null,
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [
+    "docs/MAC.md:320"
+   ],
+   "status": "opt-in",
+   "owner": "metal/engine",
+   "note": "Idle wired-memory growth threshold in decimal GB. Zero leaves the critical-pressure trigger active.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_METAL_PROFILE",
    "backends": [
     "metal"
