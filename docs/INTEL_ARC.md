@@ -128,6 +128,10 @@ Things that matter on an Arc (details in [INTEL.md](INTEL.md)):
 
 - **Do not ask for more VRAM than the card has.** On the `xe` driver an allocation past VRAM can push buffers into RAM until
   the machine runs out of memory and stalls. Leave about 1.5 GB free.
+- **Qwen4 GGUF on one Arc Pro B70 (Linux, `xe`).** If the startup log lacks `Qwen4 Battlemage resident serving`, run
+  the engine with `STRATA_TRACE=1`. If you see `owned Qwen4 prefill requires`, check whether `free` covers the requested
+  workspace plus the `reserve` on that line. In [#11610](https://github.com/Niko1221/Strata/issues/11610), Qwen4-35B-A3B
+  UD-Q4_K_XL fell short with Intel compute-runtime 26.35. The same 0.1.94 engine kept all experts resident with 26.44.40734.8.
 - `SYCL_CACHE_PERSISTENT=0`: the persistent JIT cache crashed on Xe2 during the first compile.
 - Two cards: `ONEAPI_DEVICE_SELECTOR=level_zero:*` (the image pins `level_zero:0`; `strata-sycl.sh` passes the variable
   through) and `--layer-split`.
