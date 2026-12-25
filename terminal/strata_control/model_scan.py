@@ -233,6 +233,11 @@ def build_sets(setup=None) -> list[dict]:
                 # is complete, and setup takes the table the scan found (--gguf-file shard2=...). Only the first pin is what a missing table is downloaded as.
                 have = {p["name"] for p in ple_pins}
                 ple_pins += [_pin(v[0], v[1], v[2], fam, build, "shard2", False, src) for v in q4.GGUF_PLE_SHARDS.values() if v[0] not in have]
+            elif build in q4.UKIS_BUILDS:
+                # #10943: recognize Unsloth's IQ4_NL table as a final shard2 fallback after Q8_0 and BF16.
+                n, size, sha = q4.GGUF_PLE_SHARDS["IQ4_NL"][:3]
+                if n not in {p["name"] for p in ple_pins}:
+                    ple_pins.append({**_pin(n, size, sha, fam, build, "shard2", False, f"Hugging Face {q4.GGUF_REPO}"), "local_fallback": True})
             sets.append({"family": fam, "model": build, "title": f"Qwen4-35B-A3B {build}", "slots": [
                 {"role": "shard1", "pins": [gp("shard1")], "optional": False},
                 {"role": "shard2", "pins": ple_pins, "optional": False},
@@ -533,6 +538,8 @@ def scan(path, verify: str = "size", dest: str | None = None, *, setup=None, on_
             hit = None
             for pin in slot["pins"]:
                 r = by_pin.get((pin["family"], pin["name"].lower()))
+                if r is not None and pin.get("local_fallback") and r["verified"] == "mismatch":
+                    continue  # a partial or mismatched alternative cannot replace the published table
                 if r is not None:
                     hit = (pin, r)
                     break

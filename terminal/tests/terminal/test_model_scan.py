@@ -323,6 +323,35 @@ class OwnSplitSets(Base):
         self.assertTrue(b["can_start"])
         self.assertEqual(r["use"]["files"]["shard2"], str(self.folder / files["shard2"][0]))
 
+    def test_ukis_can_reuse_a_local_iq4_nl_table_after_the_other_tables(self):
+        # #10943: the download stays Q8_0 and ISTA's own GGUF builds keep their published tables.
+        ukis, ista = "UkisAI-GSQ-RCO-IQ3_S", "GSQ-RCO-IQ3_S"
+        q8, bf16 = [p[0] for p in q4.gguf_ple_files_of(ukis)[:2]]
+        iq4 = q4.GGUF_PLE_SHARDS["IQ4_NL"][0]
+        u1, i1 = q4.gguf_files(ukis)["shard1"][0], q4.gguf_files(ista)["shard1"][0]
+        contents = {u1: gguf_bytes(split=(0, 2), extra=b"swift"), i1: gguf_bytes(split=(0, 2), extra=b"ista")}
+        for name in (iq4, bf16, q8):
+            contents[name] = gguf_bytes(split=(1, 2), tensors=(("per_layer_token_embd.weight", 0),), extra=name.encode())
+        with mock.patch.object(q4, "gsq_hidden", return_value=None):
+            reg = scaled_registry(contents)
+        for name in (u1, i1):
+            self.put(name, contents[name])
+        first = model_scan.scan(self.folder, registry=reg)
+        build = next(b for b in first["builds"] if b["model"] == ukis)
+        self.assertEqual([m["name"] for m in build["missing"] if m["role"] == "shard2"], [q8])
+        self.put(iq4, contents[iq4][:-1])
+        self.assertIsNone(model_scan.scan(self.folder, registry=reg)["use"])
+        self.put(iq4, contents[iq4][:-1] + b"!")
+        self.assertIsNone(model_scan.scan(self.folder, verify="sha", registry=reg)["use"])
+        for name in (iq4, bf16, q8):
+            path = self.put(name, contents[name])
+            result = model_scan.scan(self.folder, verify="sha", registry=reg)
+            if name == iq4:
+                self.assertFalse(next(b for b in result["builds"] if b["model"] == ista)["can_start"])
+            build = next(b for b in result["builds"] if b["model"] == ukis)
+            self.assertTrue(build["can_start"])
+            self.assertEqual([f["path"] for f in build["files"] if f["role"] == "shard2"], [str(path)])
+
 
 class RoleNames(Base):
     def test_the_second_file_of_a_ud_gguf_and_a_ple_gguf_are_per_layer_embeddings_never_an_n_gram_table(self):
