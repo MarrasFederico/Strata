@@ -693,6 +693,32 @@ class GgufBuild(unittest.TestCase):
     """The fourth build, Unsloth's UD-Q4_K_XL GGUF: the same engine, two shards (shard 2 holds the PLE table), its own sidecar and picture reader files, never recommended."""
     G = F.GGUF_FILES
 
+    def test_local_gguf_plan_counts_the_reader_only_when_missing_or_incomplete(self):
+        with tempfile.TemporaryDirectory() as td:
+            cat = mock.Mock()
+            cat.data_dir.return_value = td
+            build = "GSQ-RCO-IQ3_XXS"
+            files = F.gguf_files(build)
+            shard = Path(td) / files["shard1"][0]
+            shard.touch()
+            reader = Path(td) / files["mmproj"][0]
+            name, _, sha = files["mmproj"]
+
+            def needs_reader(path, model=build):
+                st = modelstate.assess(cat, FAM, model, model_path=str(path), data_dir=td, rows=[], vision="on", mtp="off")
+                return any(p.kind == "mmproj" for p in st.parts)
+
+            with mock.patch.dict(F.GGUF_FILES, {"mmproj": (name, 4, sha)}):
+                self.assertTrue(needs_reader(shard))
+                reader.write_bytes(b"x")
+                self.assertTrue(needs_reader(shard))
+                reader.write_bytes(b"GGUF")
+                self.assertFalse(needs_reader(shard))
+                self.assertFalse(needs_reader(td))
+                self.assertTrue(needs_reader(td, "Compact"))
+                reader.with_suffix(".gguf.part").touch()
+                self.assertTrue(needs_reader(shard))
+
     @mock.patch.dict(F.LOOP_READY, ALL_READY)          # the engine supports Loop: the behaviour of the switch on
     def test_the_notices_name_the_build_and_ignore_ple(self):
         cards = [{"vendor": "nvidia", "arch": 89, "vram_gb": 24}]

@@ -186,8 +186,9 @@ def assess(catalog, family: str | None, model: str | None, *, vision: str = "off
             p = Path(model_path)
             own_dir = p if p.is_dir() else p.parent
             if wants_pictures and not reader_present(catalog, family, [data, *data_places(catalog, data)], own=own_dir):
-                vis_bytes = fam_mod.size_of(fam_mod.VISION_FILE) if family == "glimmer" else fam_mod.FILES[fam_mod.VISION_FILE][0]
-                st.parts.append(Part("mmproj", "the picture reader", round((vis_bytes or 0) / 1e9, 2)))
+                if family != "qwen4-35b-a3b" or not _own_qwen4_gguf_reader(model, own_dir):
+                    vis_bytes = fam_mod.size_of(fam_mod.VISION_FILE) if family == "glimmer" else fam_mod.FILES[fam_mod.VISION_FILE][0]
+                    st.parts.append(Part("mmproj", "the picture reader", round((vis_bytes or 0) / 1e9, 2)))
             if family == "nemochonk":
                 tok = nemochonk_tokenizer_part(own_dir, [data, *data_places(catalog, data)])
                 if tok is not None:
@@ -447,6 +448,19 @@ def nemochonk_tokenizer_part(own_dir: Path | None, data_folders) -> Part | None:
         return None
     size = sum(int((nf.TOKENIZER_FILES.get(n) or (0,))[0] or 0) for n in nf.TOKENIZER_NEEDED)
     return Part("tokenizer", "the tokenizer files", round(size / 1e9, 2))
+
+
+def _own_qwen4_gguf_reader(model: str | None, folder: Path) -> bool:
+    """Setup uses the GGUF's mmproj beside the shards, not the .strata build's Vision file."""
+    from strata_control import qwen4_family
+    if not qwen4_family.is_gguf_build(model):
+        return False
+    name, size, _ = qwen4_family.gguf_files(model)["mmproj"]
+    reader = folder / name
+    try:
+        return reader.is_file() and reader.stat().st_size == size and not reader.with_name(name + ".part").exists()
+    except OSError:
+        return False
 
 
 def reader_present(catalog, family: str | None, data_folders, own: Path | None = None) -> bool:
