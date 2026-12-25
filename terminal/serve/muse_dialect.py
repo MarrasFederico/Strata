@@ -73,9 +73,10 @@ EFFORT = {"none": "low", "off": "low", "minimal": "low", "disabled": "low", "fal
           "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh",
           "max": "xhigh", "maximum": "xhigh"}
 OFF_KWARGS = {"reasoning_effort": "low"}
-# What closes the reasoning channel and opens the answer channel when its budget is spent.
-WRAP_UP = EOM + LEAD + "user" + MSG
-WRAP_UP_SHORT = WRAP_UP
+# Match the template's new assistant header so the next turn can reuse the answer.
+WRAP_UP = EOM + _START + LEAD + "user" + MSG
+# Keep the compact spelling when there is barely room for an answer.
+WRAP_UP_SHORT = EOM + LEAD + "user" + MSG
 
 
 def effort_kwargs(value) -> dict:

@@ -373,7 +373,10 @@ class ForceEffortAndBudgetTest(unittest.TestCase):
         ev = p.feed(" to=self" + MSG + "thinking")
         self.assertTrue(p.reasoning_now)
         self.assertTrue(p.clean)
-        ev += p.feed(D.WRAP_UP + "The answer.<|eot|>")
+        # The next turn renders a fresh assistant header between reasoning and the answer.
+        self.assertEqual(p.wrap_up, "<|eom|><|start|>assistant to=user<|message|>")
+        self.assertEqual(p.wrap_up_short, "<|eom|> to=user<|message|>")
+        ev += p.feed(p.wrap_up + "The answer.<|eot|>")
         ev += p.finish()
         self.assertEqual("".join(e.text for e in ev if e.kind == "reasoning"), "thinking")
         self.assertEqual("".join(e.text for e in ev if e.kind == "content"), "The answer.")
