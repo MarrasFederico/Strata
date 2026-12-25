@@ -5650,6 +5650,7 @@ class Service:
         self.reasoning_loop_recovery = False
         self.reasoning_budget_configured = False         # the config named reasoning_budget_tokens (0 included): no family default
         self.reasoning_budget_tokens = 0                 # #123: the config's default thinking budget (0: none)
+        self.reasoning_budget_tokens_by_effort = {}      # #11594: Qwen4 run defaults by template level
         self.repeat_stop_tokens = REPEAT_STOP_TOKENS     # #606: one token this many times in a row ends a reply (0: off)
         self.anthropic_think_unasked = True               # #278: "anthropic_thinking": "on_request" -> False
         self.undeclared_tool_calls = "text"               # #4622: config "undeclared_tool_calls": "call" hands a call of an undeclared name to the client
@@ -6103,6 +6104,18 @@ class Service:
                 word = None
         return INKLING_BUDGET_BY_EFFORT.get(word or inkling_dialect.normalize_effort(None), INKLING_BUDGET_BY_EFFORT["low"])
 
+    def set_effort_budgets(self, budgets) -> None:
+        """Run config only. Use the levels Qwen4 actually renders, so aliases cannot disagree."""
+        key = "reasoning_budget_tokens_by_effort"
+        if self.family != "qwen4" or not isinstance(budgets, dict):
+            raise ValueError(f"{key}: expected a Qwen4 object mapping low, high or xhigh to token counts")
+        for level, tokens in budgets.items():
+            if level not in ("low", "high", "xhigh"):
+                raise ValueError(f"{key}: unknown level {level!r}, use low, high or xhigh")
+            if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
+                raise ValueError(f"{key}.{level}: expected a non-negative integer (0: no budget)")
+        self.reasoning_budget_tokens_by_effort = dict(budgets)
+
     def reasoning_budget(self, req, announce: bool = False) -> int | None:
         """#123: the most tokens this request may think, or None: the request's `reasoning_budget_tokens` (or, as
         llama.cpp reads it, `thinking_budget_tokens`; or vLLM's `thinking_token_budget`, or Qwen's `thinking_budget`: the
@@ -6117,6 +6130,9 @@ class Service:
         from_client = value is not None
         if value is None:
             value = self.reasoning_budget_tokens
+            budgets = getattr(self, "reasoning_budget_tokens_by_effort", None)
+            if budgets and isinstance(req.get("strata_effort"), str):
+                value = budgets.get(req["strata_effort"], value)
             if not value and not self.reasoning_budget_configured and getattr(self, "inkling", False):
                 value = self.inkling_default_budget(req.get("strata_effort"))   # Inkling: a default by level when neither the request nor the config says (0 = none)
         if isinstance(value, float) and value.is_integer():
@@ -7495,6 +7511,10 @@ class Service:
             if isinstance(req, dict):
                 req["strata_effort"] = word      # (the default budget of this level: reasoning_budget)
             return ids, level > 0.0 and not force and continuation_of(messages) != "answer", max_new
+        if getattr(self, "reasoning_budget_tokens_by_effort", None) and isinstance(req, dict):
+            # Use the same level as render_prompt, including a shared/config level and the template's default.
+            level = qwen4_dialect.template_kwargs(kwargs)
+            req["strata_effort"] = (level.get("reasoning_effort") or "high") if thinking else None
         # continue_final_message: going on with the answer, the thinking is over (the parser starts in the answer)
         return ids, thinking and continuation_of(messages) != "answer", max_new
 
@@ -12506,6 +12526,11 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
     if svc.loop_direct_t1 and int((getattr(engine, "info", None) or {}).get("loop_passes") or 0) >= 2:
         print("[strata] loop_direct_t1: non-thinking requests (enable_thinking=false) run stock single-pass "
               "(loop_passes=1) unless overridden", flush=True)
+    if cfg.get("reasoning_budget_tokens_by_effort") is not None:
+        try:
+            svc.set_effort_budgets(cfg["reasoning_budget_tokens_by_effort"])
+        except ValueError as e:
+            raise SystemExit(f"[strata] config {e}")
     if cfg.get("reasoning_budget_tokens") is not None:  # #123: a default thinking budget for every request
         svc.reasoning_budget_configured = True
         try:

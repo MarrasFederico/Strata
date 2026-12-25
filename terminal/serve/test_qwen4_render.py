@@ -47,6 +47,47 @@ class Qwen4Family(unittest.TestCase):
         return self.render(**FE.effort_kwargs(word))
 
 
+class EffortBudgets(Qwen4Family):
+    def setUp(self):
+        super().setUp()
+        tok = server.ByteTokenizer()
+        self.svc = server.Service(server.MockEngine(tok, "ok"), tok, self.ct)
+        self.svc.set_family("qwen4")
+
+    def budget(self, word, **req):
+        _, thinking, _ = self.svc.prepare(USER, None, FE.effort_kwargs(word), req=req)
+        return self.svc.reasoning_budget(req) if thinking else None
+
+    def test_only_mapped_levels_change(self):
+        self.assertIsNone(self.budget("low"))
+        self.svc.set_effort_budgets({"low": 4096})
+        self.assertEqual(self.budget("low"), 4096)
+        for word in ("medium", "high", "xhigh", "off", None):
+            self.assertIsNone(self.budget(word), word)
+
+    def test_template_levels_and_scalar_fallback(self):
+        self.svc.reasoning_budget_tokens = 8192
+        self.svc.set_effort_budgets({"high": 6000, "xhigh": 0})
+        for word in ("medium", "high", None):
+            self.assertEqual(self.budget(word), 6000)
+        self.assertIsNone(self.budget("max"))
+        self.assertEqual(self.budget("low"), 8192)
+
+    def test_request_wins_even_at_zero(self):
+        self.svc.set_effort_budgets({"low": 4096})
+        for name in ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):
+            self.assertEqual(self.budget("low", **{name: 5000}), 5000)
+            self.assertIsNone(self.budget("low", **{name: 0}))
+
+    def test_bad_config(self):
+        for bad in ([], {"medium": 10}, {"off": 0}, {"low": True}, {"high": -1}, {"low": 1.5}, {"low": "1"}):
+            with self.assertRaisesRegex(ValueError, "reasoning_budget_tokens_by_effort"):
+                self.svc.set_effort_budgets(bad)
+        self.svc.set_family(None)
+        with self.assertRaisesRegex(ValueError, "Qwen4"):
+            self.svc.set_effort_budgets({"low": 4096})
+
+
 class Levels(Qwen4Family):
     def test_the_template_is_recognised_and_the_other_templates_are_not(self):
         self.assertTrue(self.ct._is_qwen4)
