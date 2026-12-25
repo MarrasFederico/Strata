@@ -14,6 +14,9 @@
 #include "nc_sampling.hpp"
 #include "strata/core/serve_stop_bound.hpp"
 #include "ncx_arch.hpp"
+#if defined(__linux__) && !defined(STRATA_USE_HIP)
+#include "ncx_host_link.hpp"
+#endif
 #include "ncx_prefill_clamp.hpp"
 #include "ncx_cpu_expert.hpp"
 #include "ncx_kernels.hpp"
@@ -2779,6 +2782,15 @@ void Engine::setup_experts() {
                 } else {
                     std::fprintf(stderr, "[ncx] host link %.1f GB/s (pinned H2D): CPU experts explicit (%d threads)\n", link_gbs, probe_thr);
                 }
+#if defined(__linux__) && !defined(STRATA_USE_HIP)
+                if (prof) {
+                    char bdf[32] = {};
+                    if (cudaDeviceGetPCIBusId(bdf, sizeof(bdf), arch.dev) == cudaSuccess) {
+                        const std::string detail = ncx::host_link_detail(bdf);
+                        if (!detail.empty()) std::fprintf(stderr, "[ncx] PCI %s after H2D probe: %s\n", bdf, detail.c_str());
+                    }
+                }
+#endif
             }
             if (dp) cudaFree(dp);
             if (hp) cudaFreeHost(hp);

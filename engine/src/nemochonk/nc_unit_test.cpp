@@ -8,6 +8,7 @@
 #include "nc_tekken.hpp"
 #include "nc_http_server.hpp"
 #include "ncx/ncx_gdp_halo_plan.hpp"
+#include "ncx/ncx_host_link.hpp"
 #include "ncx/ncx_iq_codec.cuh"
 #include "ncx/ncx_prefill_clamp.hpp"
 
@@ -3063,6 +3064,22 @@ static bool test_random_default_seed() {
     return ok;
 }
 
+static bool test_ncx_host_link_detail_10995() {
+    bool ok = true;
+    ok &= (ncx::format_host_link_detail("16.0 GT/s PCIe", "16", "DMA") == "16.0 GT/s PCIe, x16, iommu=DMA");
+    ok &= (ncx::format_host_link_detail("8.0 GT/s PCIe", "8", "DMA-FQ") == "8.0 GT/s PCIe, x8, iommu=DMA-FQ");
+    ok &= (ncx::format_host_link_detail("16.0 GT/s PCIe", "16", "") == "16.0 GT/s PCIe, x16");
+    ok &= (ncx::format_host_link_detail("32.0 GT/s PCIe", "0", "") == "32.0 GT/s PCIe");
+    ok &= (ncx::format_host_link_detail("Unknown", "4", "identity") == "x4, iommu=identity");
+    ok &= ncx::format_host_link_detail("", "", "").empty();
+    ok &= ncx::format_host_link_detail("Unknown", "0", "unknown").empty();
+    ok &= ncx::format_host_link_detail("0.0 GT/s PCIe", "x0", "Unknown").empty();
+    ok &= ncx::host_link_detail("").empty();
+    ok &= ncx::host_link_detail("../0000:01:00.0").empty();
+    std::printf("ncx host link detail: %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
+
 static bool test_ncx_tmax_clamp_11238() {
     bool ok = true;
     // Engine::load() clamped Tmax 512 -> 256 at 128K on tight VRAM; callers holding stale 512 must clamp to 256.
@@ -3202,6 +3219,7 @@ int main() {
     ok &= test_peer_direct_signal_mxfp4();
     ok &= test_serve_hold_bounds();
     ok &= test_random_default_seed();
+    ok &= test_ncx_host_link_detail_10995();
     ok &= test_ncx_tmax_clamp_11238();
     ok &= test_iq1s_codec_parity();
     std::printf("ALL UNIT TESTS: %s\n", ok ? "PASS" : "FAIL");
