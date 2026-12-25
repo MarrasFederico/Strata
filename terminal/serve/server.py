@@ -5650,7 +5650,7 @@ class Service:
         self.reasoning_loop_recovery = False
         self.reasoning_budget_configured = False         # the config named reasoning_budget_tokens (0 included): no family default
         self.reasoning_budget_tokens = 0                 # #123: the config's default thinking budget (0: none)
-        self.reasoning_budget_tokens_by_effort = {}      # #11594: Qwen4 run defaults by template level
+        self.reasoning_budget_tokens_by_effort = {}      # #11594: Qwen4 run defaults by effort
         self.repeat_stop_tokens = REPEAT_STOP_TOKENS     # #606: one token this many times in a row ends a reply (0: off)
         self.anthropic_think_unasked = True               # #278: "anthropic_thinking": "on_request" -> False
         self.undeclared_tool_calls = "text"               # #4622: config "undeclared_tool_calls": "call" hands a call of an undeclared name to the client
@@ -6105,16 +6105,33 @@ class Service:
         return INKLING_BUDGET_BY_EFFORT.get(word or inkling_dialect.normalize_effort(None), INKLING_BUDGET_BY_EFFORT["low"])
 
     def set_effort_budgets(self, budgets) -> None:
-        """Run config only. Use the levels Qwen4 actually renders, so aliases cannot disagree."""
+        """Qwen4 run defaults. Medium and an omitted effort can have separate budgets even when both render as High."""
         key = "reasoning_budget_tokens_by_effort"
         if self.family != "qwen4" or not isinstance(budgets, dict):
-            raise ValueError(f"{key}: expected a Qwen4 object mapping low, high or xhigh to token counts")
+            raise ValueError(f"{key}: expected a Qwen4 object mapping low, medium, high, xhigh or omitted to token counts")
         for level, tokens in budgets.items():
-            if level not in ("low", "high", "xhigh"):
-                raise ValueError(f"{key}: unknown level {level!r}, use low, high or xhigh")
+            if level not in ("low", "medium", "high", "xhigh", "omitted"):
+                raise ValueError(f"{key}: unknown level {level!r}, use low, medium, high, xhigh or omitted")
             if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
                 raise ValueError(f"{key}.{level}: expected a non-negative integer (0: no budget)")
         self.reasoning_budget_tokens_by_effort = dict(budgets)
+
+    def with_budget_effort(self, req: dict, api: str) -> dict:
+        """Save the client distinction lost when shared settings supply an effort or Qwen4 renders medium as high."""
+        if not getattr(self, "reasoning_budget_tokens_by_effort", None):
+            return req
+        settings = req.get("output_config" if api == "anthropic" else "reasoning")
+        word = settings.get("effort") if isinstance(settings, dict) else None
+        if api == "openai":                            # same precedence as openai_to_messages
+            if req.get("reasoning_effort") not in (None, ""):
+                word = req["reasoning_effort"]
+            ctk = req.get("chat_template_kwargs")
+            if isinstance(ctk, dict):
+                for key, value in ctk.items():
+                    if key in ("reasoning_effort", "thinking_mode") and value not in (None, ""):
+                        word = value
+        level = "omitted" if word in (None, "") else str(word).strip().lower()
+        return {**req, "strata_effort": level if level in ("omitted", "medium") else None}
 
     def reasoning_budget(self, req, announce: bool = False) -> int | None:
         """#123: the most tokens this request may think, or None: the request's `reasoning_budget_tokens` (or, as
@@ -6692,6 +6709,7 @@ class Service:
         """The request with the shared thinking level and max tokens filled in where it has none of its own (the Chat
         settings first, then the config's "max_tokens")."""
         check_service_tier(req)                                  # a service_tier this server has no word for is a 400; the ones it knows change nothing (one tier, reported as standard)
+        req = self.with_budget_effort(req, api)
         s = self.shared
         effort = self.effort_default()
         cap = self.default_output_cap()
@@ -7512,9 +7530,11 @@ class Service:
                 req["strata_effort"] = word      # (the default budget of this level: reasoning_budget)
             return ids, level > 0.0 and not force and continuation_of(messages) != "answer", max_new
         if getattr(self, "reasoning_budget_tokens_by_effort", None) and isinstance(req, dict):
-            # Use the same level as render_prompt, including a shared/config level and the template's default.
-            level = qwen4_dialect.template_kwargs(kwargs)
-            req["strata_effort"] = (level.get("reasoning_effort") or "high") if thinking else None
+            # A missing override inherits the rendered level, including the shared/config default.
+            if not thinking:
+                req["strata_effort"] = None
+            elif req.get("strata_effort") not in ("medium", "omitted") or req["strata_effort"] not in self.reasoning_budget_tokens_by_effort:
+                req["strata_effort"] = qwen4_dialect.template_kwargs(kwargs).get("reasoning_effort") or "high"
         # continue_final_message: going on with the answer, the thinking is over (the parser starts in the answer)
         return ids, thinking and continuation_of(messages) != "answer", max_new
 
@@ -10908,6 +10928,7 @@ def make_handler(svc: Service):
         def _responses_prepare(self, req, cancel=None):
             responses_api.check_request(req)
             req = {k: v for k, v in req.items() if k != "prompt_cache_key"}      # accepted and ignored here: Codex gives every sub-agent the same key (serve/responses.py)
+            req = svc.with_budget_effort(req, "responses")
             messages = responses_api.input_messages(req)
             tools, names, skipped = responses_api.request_tools(req)
             force = svc.force_text(forced_call(req.get("tool_choice"), tools))   # "required" / {"type": "function", "name": N}

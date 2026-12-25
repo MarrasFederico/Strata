@@ -73,6 +73,28 @@ class EffortBudgets(Qwen4Family):
         self.assertIsNone(self.budget("max"))
         self.assertEqual(self.budget("low"), 8192)
 
+    def test_medium_and_omitted_keep_their_own_budget_before_defaults(self):
+        self.svc.shared = {"reasoning_effort": "high"}
+        self.svc.set_effort_budgets({"medium": 2048, "omitted": 1024, "high": 6000})
+
+        def budget(**fields):
+            req = self.svc.with_shared({"messages": USER, **fields}, "openai")
+            messages, tools, kw = FE.openai_to_messages(req)
+            _, thinking, _ = self.svc.prepare(messages, tools, kw, req=req)
+            return self.svc.reasoning_budget(req) if thinking else None
+
+        self.assertEqual(budget(), 1024)
+        self.assertEqual(budget(reasoning_effort="medium"), 2048)
+        self.assertEqual(budget(reasoning={"effort": "medium"}), 2048)
+        self.assertEqual(budget(chat_template_kwargs={"reasoning_effort": "medium"}), 2048)
+        self.assertEqual(budget(reasoning_effort="high", strata_effort="medium"), 6000)
+        self.assertEqual(budget(reasoning_effort="medium", chat_template_kwargs={"reasoning_effort": "high"}), 6000)
+        self.assertEqual(budget(reasoning_effort="medium", thinking_token_budget=512), 512)
+        self.assertIsNone(budget(reasoning_effort="off"))
+        self.svc.set_effort_budgets({"high": 6000})
+        self.assertEqual(budget(), 6000)
+        self.assertEqual(budget(reasoning_effort="medium"), 6000)
+
     def test_request_wins_even_at_zero(self):
         self.svc.set_effort_budgets({"low": 4096})
         for name in ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):
@@ -80,7 +102,7 @@ class EffortBudgets(Qwen4Family):
             self.assertIsNone(self.budget("low", **{name: 0}))
 
     def test_bad_config(self):
-        for bad in ([], {"medium": 10}, {"off": 0}, {"low": True}, {"high": -1}, {"low": 1.5}, {"low": "1"}):
+        for bad in ([], {"unknown": 10}, {"off": 0}, {"low": True}, {"high": -1}, {"low": 1.5}, {"low": "1"}):
             with self.assertRaisesRegex(ValueError, "reasoning_budget_tokens_by_effort"):
                 self.svc.set_effort_budgets(bad)
         self.svc.set_family(None)
