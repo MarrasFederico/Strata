@@ -7917,7 +7917,10 @@ class Service:
                     WRITTEN_CALLS.remember(ev.call)
             return hold.push(_cut(evs))
 
+        rejected_at = None                         # offset in the stop matcher's pending text
+
         def _cut(evs):
+            nonlocal rejected_at
             if stops is None:
                 return evs
             out = []
@@ -7925,10 +7928,17 @@ class Service:
                 if stops.hit is not None:
                     break                               # nothing after the stop string is sent
                 if ev.kind == "content":
+                    if rejected_at is None and ev.rejected_at is not None:
+                        rejected_at = len(stops.held) + ev.rejected_at
                     text = stops.push(ev.text or "")
                     if text:
-                        out.append(Event("content", text))
+                        # A possible stop can hold back the opener, or part of the prose before it.
+                        mark = rejected_at if rejected_at is not None and rejected_at < len(text) else None
+                        out.append(Event("content", text, rejected_at=mark))
+                        if rejected_at is not None:
+                            rejected_at = None if mark is not None else rejected_at - len(text)
                     continue
+                rejected_at = None
                 held = stops.flush()                    # a stop string does not run across a tool call or thinking
                 if held:
                     out.append(Event("content", held))

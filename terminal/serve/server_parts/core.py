@@ -289,7 +289,7 @@ _EMPTY_ENVELOPES = re.compile(r"\s*(?:<tool_call>\s*</tool_call>\s*)+")   # only
 
 
 class ToolMarkupHold:
-    """(a) The answer's text from a tool-call opener at a line start is held back until the reply goes on past the block
+    """(a) Text from a line-start opener or a wrapper rejected by the parser is held back until the reply goes on past the block
     (then it is sent as it is) or ends in it (then the server may write the reply's end again, once, in place of it).
     Unarmed it holds nothing; it always keeps the text it sent, for strata_unread_tool_markup."""
 
@@ -332,6 +332,9 @@ class ToolMarkupHold:
             text = ev.text or ""
             if not self.held:
                 p = self._opener(text) if self.armed and text else -1
+                if self.armed and ev.rejected_at is not None and (p < 0 or ev.rejected_at < p):
+                    # Only the parser knows this inline wrapper is a rejected call, not a quoted example.
+                    p = ev.rejected_at
                 if p < 0:
                     out.append(self._send(ev))
                     continue

@@ -1400,6 +1400,7 @@ class Event:
     kind: str                     # "reasoning" | "content" | "tool_call"
     text: str = ""
     call: ToolCall | None = None
+    rejected_at: int | None = None  # offset of a wrapper the parser rejected for an undeclared name (#11596)
 
 
 THINK_END = "</think>"
@@ -4021,7 +4022,7 @@ class OutputParser:
                         self.unread += 1                 # logged by the server: otherwise "the model ignored my tool" is the only clue
                         if len(self.unread_names) < 5:
                             self.unread_names.append(after[len(FUNC_START):gt].strip()[:80])
-                        out.append(Event("content", self._track(self.buf[:body_start])))
+                        out.append(Event("content", self._track(self.buf[:body_start]), rejected_at=i))
                         self.buf = self.buf[body_start:]
                         continue
                 if i and self.buf[:i].strip():

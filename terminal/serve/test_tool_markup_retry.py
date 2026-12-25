@@ -137,6 +137,24 @@ class ReportShapes(unittest.TestCase):
         self.assertEqual(verdicts[0], verdicts[1])
         self.assertEqual(len(verdicts[0]), 42)
 
+    def test_rejected_wrapper_after_prose_is_held_without_the_prose(self):
+        block = call("psh", command="example")
+        for step in (0, 1, 7):
+            out, hold = run_hold("Checking." + block, step)
+            self.assertEqual("".join(e.text for e in out), "Checking.")
+            self.assertEqual(hold.text, block)
+            self.assertEqual(dead_markup_tail(hold.text), (0, "unreadable"))
+            self.assertFalse(hold.calls)
+
+    def test_inline_examples_and_following_prose_stay_text(self):
+        block = call("psh", command="example")
+        for raw in ("Use <tool_call>", "See <function=psh>", "Example: `" + block + "`",
+                    "```xml\nChecking." + block + "\n```", "Checking." + block + " Done."):
+            for step in (0, 1, 7):
+                out, hold = run_hold(raw, step)
+                self.assertFalse(hold.held)
+                self.assertEqual("".join(e.text for e in out), raw)
+
     def test_a_declared_call_is_never_held(self):
         raw = "Reading it.\n" + call("read", file_path="a.txt")
         out, hold = run_hold(raw, 1)
@@ -310,6 +328,18 @@ class ServerRetry(unittest.TestCase):
                                                "messages": [{"role": "user", "content": "hi"}]})
         self.assertEqual(len(self.engine.prompts), 1)
         self.assertNotIn("strata_unread_tool_markup", b)
+
+    def test_rejected_inline_call_is_retried_before_streaming_its_markup(self):
+        self.start(["</think>Checking." + call("psh", command="example"), call("read", file_path="a.txt")])
+        self.svc.family = "qwen4"
+        # A possible stop spans the prose and opener, but does not match.
+        raw = self.chat(stream=True, stop=["g.<tool_call>X"])
+        choices = [c for line in raw.splitlines() if line.startswith("data: {") for c in json.loads(line[6:])["choices"]]
+        self.assertEqual("".join(c["delta"].get("content") or "" for c in choices), "Checking.")
+        self.assertEqual(choices[-1]["finish_reason"], "tool_calls")
+        calls = [t["function"]["name"] for c in choices for t in c["delta"].get("tool_calls", []) if t["function"].get("name")]
+        self.assertEqual(calls, ["read"])
+        self.assertEqual(len(self.engine.prompts), 2)
 
     def test_streamed_markup_never_reaches_the_client_when_the_retry_calls(self):
         self.start(["</think>\n\nChecking.\n" + call("Bash", command="ls"), call("pwsh", command="ls")])
