@@ -366,7 +366,7 @@ from serve.server_parts.openai_api import (  # noqa: F401  (moved unchanged, fil
 )
 from serve.frontend import (CALL_END, CALL_START, FUNC_END, FUNC_START, THINK_END, ChatTemplate, Event,  # noqa: E402
                             Hy4OutputParser, InklingOutputParser, JsonOutputParser, OutputParser,
-                            parser_for_template, anthropic_to_messages, anthropic_tools,
+                            parser_for_template, anthropic_compaction_kwargs, anthropic_to_messages, anthropic_tools,
                             forced_call, images_of, literal_tags, mark_json_literals, mark_think_literals, openai_to_messages, require_messages,
                             tool_choice_of, unmark_think_literals, thinking_enabled, WRITTEN_CALLS,
                             continuation_of, CONTINUE_KEY)
@@ -11038,18 +11038,23 @@ def make_handler(svc: Service):
                 raise ValueError(f"tokens: an id this tokenizer does not have ({e})") from None
             self._json(200, {"content": text, "prompt": text})
 
-        def _count_tokens(self, req):
+        def _count_tokens(self, client):
             """Anthropic's token count, which Claude Code asks for its context figures: the prompt this server would
             read for the same request, rendered and tokenized - the model does not run."""
-            req = svc.with_shared(req, "anthropic")
+            req = svc.with_shared(client, "anthropic")
             messages, tools, kw = anthropic_to_messages(req, svc.anthropic_think_unasked)
             stop_strings(req)                                 # the same 400 as the request itself would get
             check_request_sampling(req)                       # ... likewise a sampling field of the wrong type
-            self._json(200, {"input_tokens": len(svc.encode_prompt(messages, tools, kw, store=False))})
+            ids = svc.encode_prompt(messages, tools, kw, store=False)
+            ctx = int(getattr(svc.engine, "max_context", 0) or 0)
+            off = anthropic_compaction_kwargs(client, kw, len(ids), ctx)
+            if off is not None and thinking_enabled(kw):
+                ids = svc.encode_prompt(messages, tools, off, store=False)
+            self._json(200, {"input_tokens": len(ids)})
 
-        def _anthropic(self, req):
+        def _anthropic(self, client):
             svc.load()
-            req = svc.with_shared(req, "anthropic")
+            req = svc.with_shared(client, "anthropic")
             req = {k: v for k, v in req.items() if k != "prompt_cache_key"}      # accepted and ignored on this route
             messages, tools, kw = anthropic_to_messages(req, svc.anthropic_think_unasked)
             self._no_local_images(messages)
@@ -11068,20 +11073,12 @@ def make_handler(svc: Service):
                 ids, thinking, max_new = svc.prepare(messages, tools, kw, max_new, force=force, req=req, cancel=cancel)
             except ContextOverflow as e:
                 raise ValueError(e.anthropic_text()) from None       # #4838: Anthropic's own wording first, Strata's sentence after it
-            # #6460: Claude Code's auto-compaction summary omits `thinking` and runs near the context limit. Under the
-            # default `"anthropic_thinking": "model"`, unasked thinking can burn the little remaining output room and
-            # produce an empty summary ("summarization produced empty response"). Disable unasked thinking when the
-            # request did not ask for thinking/effort/budget and the prompt is near the context ceiling.
-            req_effort = (req.get("output_config") or {}).get("effort") if isinstance(req.get("output_config"), dict) else None
-            asked_thinking = (req.get("thinking") is not None or bool(req_effort)
-                              or req.get("reasoning_budget_tokens") is not None)
-            ctx_limit = int(getattr(svc.engine, "max_context", 0) or 0)
-            req_max = token_limit(req.get("max_tokens"), "max_tokens") or 0
-            near_limit = bool(ctx_limit >= 32768 and len(ids) >= int(ctx_limit * 0.85))
-            if thinking and not asked_thinking and near_limit and kw.get("enable_thinking") is not False:
-                kw_no_think = {**kw, "enable_thinking": False}
+            ctx = int(getattr(svc.engine, "max_context", 0) or 0)
+            off = anthropic_compaction_kwargs(client, kw, len(ids), ctx)
+            if thinking and off is not None:
+                req_max = token_limit(req.get("max_tokens"), "max_tokens") or 0
                 try:
-                    ids, thinking, max_new = svc.prepare(messages, tools, kw_no_think, req_max, force=force, req=req, cancel=cancel)
+                    ids, thinking, max_new = svc.prepare(messages, tools, off, req_max, force=force, req=req, cancel=cancel)
                 except ContextOverflow as e:
                     raise ValueError(e.anthropic_text()) from None
             _debug_req("anthropic", req, messages, tools, max_new, thinking, len(ids))

@@ -1209,6 +1209,20 @@ def _tool_references(content, deferred: dict):
             for p in content]
 
 
+def anthropic_compaction_kwargs(client: dict, kwargs: dict, tokens: int, context: int) -> dict | None:
+    """#6460: leave room for Claude Code's summary near the context limit. Only the original request
+    tells us whether the client asked for thinking: with_shared can add an effort from Chat or the config."""
+    if context < 32768 or tokens < int(context * 0.85):
+        return None
+    output = client.get("output_config")
+    if client.get("thinking") is not None or client.get("reasoning_budget_tokens") is not None or (
+            isinstance(output, dict) and output.get("effort")):
+        return None
+    off = {k: v for k, v in kwargs.items() if k != "reasoning_effort"}
+    off.update(_OFF_KWARGS)                            # same family-specific switch as thinking.type=disabled
+    return off if off != kwargs else None
+
+
 def anthropic_to_messages(req: dict, think_unasked: bool = True) -> tuple[list[dict], list[dict] | None, dict]:
     """Anthropic Messages -> (template messages, template tools, template kwargs).  `think_unasked`: a request
     without "thinking", an effort or a budget gets the template's default (it thinks), as through 0.1.31; False

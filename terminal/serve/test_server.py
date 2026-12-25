@@ -128,6 +128,27 @@ class MaxTokens(unittest.TestCase):
         self.assertNotIn("enable_thinking", kw(output_config={"effort": "high"}))
         self.assertNotIn("enable_thinking", kw(reasoning_budget_tokens=30))
 
+    def test_anthropic_compaction_distinguishes_client_effort_from_server_defaults(self):
+        # #6460: Claude Code asks for a summary near the context limit, without asking for thinking.
+        with mock.patch.object(self.engine, "max_context", 32768):
+            for config, shared in (("high", {}), (None, {"reasoning_effort": "high"})):
+                with mock.patch.object(self.svc, "config_effort", config), mock.patch.object(self.svc, "shared", shared):
+                    for size, extra, thinking in ((29000, {}, False), (100, {}, True),
+                                                   (29000, {"output_config": {"effort": "high"}}, True),
+                                                   (29000, {"thinking": {"type": "enabled", "budget_tokens": 64}}, True),
+                                                   (29000, {"reasoning_budget_tokens": 64}, True),
+                                                   (29000, {"thinking": {"type": "disabled"}}, False)):
+                        with self.subTest(config=config, size=size, extra=extra):
+                            text = "x" * size
+                            body = {"model": "m", "messages": [{"role": "user", "content": text}], "max_tokens": 128, **extra}
+                            status, count = self.post("/v1/messages/count_tokens", body)
+                            self.assertEqual(status, 200, count)
+                            status, reply = self.post("/v1/messages", body)
+                            self.assertEqual(status, 200, reply)
+                            prompt = self.engine.last_prompt
+                            self.assertEqual(self.svc.tok.decode(prompt[-32:]).rstrip().endswith("<think>"), thinking)
+                            self.assertEqual(count["input_tokens"], len(prompt))
+
     def test_count_tokens_is_the_prompt_messages_reads(self):
         # /v1/messages/count_tokens renders and tokenizes the same prompt /v1/messages would read, without running it
         msgs = [{"role": "user", "content": "how many tokens is this?"}]
