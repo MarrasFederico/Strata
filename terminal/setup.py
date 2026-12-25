@@ -1292,9 +1292,11 @@ def http_words(code, url: str):
             "run it again later; if it stays, the files are not published yet or need an account that has access")
 
 
-def net_fail(e: "netpolicy.NetFailure", url: str, what=None):
+def net_fail(e: "netpolicy.NetFailure", url: str, what=None, *, reason=None):
     """setup's stop for a host that cannot be reached: the plain sentence, the one next step, then the proxy and ModelScope hints."""
     extra = "".join(" " + h[2:3].upper() + h[3:] + "." for h in (proxy_hint(), source_hint(url)) if h)
+    if reason:
+        extra = " " + reason + extra
     if e.detail():
         say(f"  ({e.host}: {e.detail()})")             # the raw reason, for the log
     fail(e.headline(netpolicy.what_words(what)), e.next_step() + extra)
@@ -4130,9 +4132,11 @@ def download(url, dst: Path, what=None, mirrors: tuple = (), expect: tuple | Non
     # ModelScope tracks master. Even a file of the pinned size can be a different revision (#11549).
     # Retain the original URL (including its revision) and pin until we know which host to use.
     meta = ms_meta(*ms) if ms is not None else None
+    fallback_reason = None
     if pin_here and meta and re.fullmatch(r"[0-9a-f]{64}", meta[1]) and meta[1] not in (pin_here[1], *also):
         warn(f"{what or dst.name}: ModelScope's published SHA-256 ({meta[1][:12]}…) differs from the pinned file. "
              f"Downloading the pinned revision from {url.split('/')[2]}.")
+        fallback_reason = "Setup tried the pinned revision because ModelScope published a different SHA-256."
         ms = meta = None
     if ms is not None:
         url = ms_url(*ms)
@@ -4165,7 +4169,7 @@ def download(url, dst: Path, what=None, mirrors: tuple = (), expect: tuple | Non
         except tls.CertificateProblem as e:           # the same answer every time: no retry
             fail(f"cannot download from {url.split('/')[2]}: its security certificate was not accepted", str(e))
         except netpolicy.NetFailure as e:
-            net_fail(e, url, what)
+            net_fail(e, url, what, reason=fallback_reason if pin else None)
         except (OSError, http.client.HTTPException) as e:
             fail(f"cannot reach {url.split('/')[2]} ({e})",
                  "check your internet connection and run it again" + proxy_hint() + source_hint(url))

@@ -153,6 +153,26 @@ class Download(Base):
         self.assertEqual(self.dst.read_bytes(), pinned)
         self.assertIn("sha256 " + sha, self.dst.with_name(self.dst.name + ".done").read_text())
 
+    def test_final_hint_explains_why_the_pinned_host_was_tried(self):
+        self.api(hashlib.sha256(self.data).hexdigest())
+        pins = {REPO: {Path(PATH).name: (len(self.data), "1" * 64)}}
+        open_net = setup._open_net
+
+        def offline(req, *args, **kwargs):
+            if req.get_method() == "HEAD" and req.full_url == self.local_url:
+                raise setup.netpolicy.NetFailure("127.0.0.1", "offline")
+            return open_net(req, *args, **kwargs)
+
+        with mock.patch.object(setup, "REPO_PINS", pins), mock.patch.object(setup, "_open_net", offline), \
+                mock.patch.object(setup, "event") as events, self.assertRaises(SystemExit):
+            setup.download(self.local_url, self.dst)
+        error, = [c.kwargs for c in events.call_args_list if c.args and c.args[0] == "error"]
+        self.assertIn("ModelScope", error["hint"])
+        self.assertIn("pinned", error["hint"])
+        self.assertNotIn(f"/models/{REPO}/resolve/master/{PATH}", self.server.gets)
+        for suffix in ("", ".part", ".done"):
+            self.assertFalse(self.dst.with_name(self.dst.name + suffix).exists())
+
     def test_the_pin_decides_over_what_modelscope_publishes(self):
         """Even when ModelScope reports the pinned hash, check the bytes it actually serves."""
         self.api("1" * 64)
