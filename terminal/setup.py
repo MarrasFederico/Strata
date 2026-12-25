@@ -185,8 +185,8 @@ def file_pin(url: str):
 
 # ModelScope (www.modelscope.cn) hosts every repository above under the same name, with the same file paths and
 # sizes, and is reachable from mainland China where huggingface.co often is not.  It serves a repository's current
-# files (no pinned revision), so a file from it is checked against the SHA-256 ModelScope publishes for it, and the
-# MTP tensors against the pinned checkpoint's own hashes (tools/mtp_fetch.py).
+# files (no pinned revision). The fixed SHA-256 still applies. Only files without a pin use ModelScope's published
+# hash. MTP tensors are checked against the pinned checkpoint's own hashes (tools/mtp_fetch.py).
 # --source / STRATA_SOURCE: huggingface (what auto means), or modelscope: only when asked for (a different host
 # serving current files, not our pinned revision: setup never switches to it by itself, it recommends it, #908).
 MS_DEFAULT = "https://www.modelscope.cn"
@@ -4124,18 +4124,21 @@ def download(url, dst: Path, what=None, mirrors: tuple = (), expect: tuple | Non
         ok(f"{what or dst.name} copied")
         return
     ms = ms_file(url) if model_source() == "modelscope" else None
+    if ms is not None and not ms_answers(ms_url(*ms), timeout=netpolicy.FIRST_CONNECT_S):
+        warn(f"{what or dst.name}: ModelScope does not answer; downloading it from {hf_endpoint()}")
+        ms = None
+    # ModelScope tracks master. Even a file of the pinned size can be a different revision (#11549).
+    # Retain the original URL (including its revision) and pin until we know which host to use.
+    meta = ms_meta(*ms) if ms is not None else None
+    if pin_here and meta and re.fullmatch(r"[0-9a-f]{64}", meta[1]) and meta[1] not in (pin_here[1], *also):
+        warn(f"{what or dst.name}: ModelScope's published SHA-256 ({meta[1][:12]}…) differs from the pinned file. "
+             f"Downloading the pinned revision from {url.split('/')[2]}.")
+        ms = meta = None
     if ms is not None:
-        if ms_answers(ms_url(*ms), timeout=netpolicy.FIRST_CONNECT_S):
-            url = ms_url(*ms)
-        else:
-            warn(f"{what or dst.name}: ModelScope does not answer; downloading it from {hf_endpoint()}")
-            ms = None
+        url = ms_url(*ms)
     part = dst.with_name(dst.name + ".part")
     total = 0
-    # the file's pinned size and SHA-256, when it has them (ModelScope's copy is checked against the same pin)
-    pin = REPO_PINS.get(ms[0], {}).get(ms[1].rsplit("/", 1)[-1]) if ms is not None else file_pin(url)
-    if pin is None and expect:                         # a file with its own pin (the Qwen4 GGUFs: Hugging Face or ModelScope, the same bytes)
-        pin = (int(expect[0]), str(expect[1])) if expect[0] and expect[1] else None
+    pin = pin_here
     for _unpinned in range(2):                         # the size: one request under the network rule (no more 5 x 60 s in silence)
         try:
             req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "strata-setup"})
@@ -4168,7 +4171,6 @@ def download(url, dst: Path, what=None, mirrors: tuple = (), expect: tuple | Non
                  "check your internet connection and run it again" + proxy_hint() + source_hint(url))
     if not total:
         total = range_total(url)
-    meta = ms_meta(*ms) if ms is not None else None
     if not total:                                  # published size also governs partial-file completion
         total = pin[0] if pin else (meta[0] if meta else 0)
     if pin and total and total != pin[0]:              # not the pinned file: stop before the download, not after

@@ -27,6 +27,10 @@ HF_URL = setup.hf(REPO) + PATH
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        self.server.gets.append(self.path)
+        super().do_GET()
+
     def log_message(self, *a):
         pass
 
@@ -93,11 +97,13 @@ class Download(Base):
         f.write_bytes(self.data)
         self.server = http.server.ThreadingHTTPServer(
             ("127.0.0.1", 0), lambda *a, **k: Quiet(*a, directory=str(self.www), **k))
+        self.server.gets = []
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         os.environ["MODELSCOPE_ENDPOINT"] = "http://127.0.0.1:%d" % self.server.server_address[1]
         os.environ["STRATA_SOURCE"] = "modelscope"
+        self.local_url = os.environ["MODELSCOPE_ENDPOINT"] + f"/{REPO}/resolve/{setup.HF_REVISIONS[REPO]}/{PATH}"
         self.dst = Path(self.tmp.name) / "out" / Path(PATH).name
         # a file with no pin of its own (the hash ModelScope publishes is the check); the pinned case is below
         pins = {**setup.REPO_PINS, REPO: {k: v for k, v in setup.REPO_PINS[REPO].items() if k != Path(PATH).name}}
@@ -129,18 +135,48 @@ class Download(Base):
         self.assertEqual(self.dst.read_bytes(), self.data)
         self.assertTrue(self.dst.with_name(self.dst.name + ".done").exists())
 
-    def test_the_pin_decides_over_what_modelscope_publishes(self):
-        """A pinned file is checked against its fixed SHA-256 whatever the host says: ModelScope serves current files."""
-        sha = hashlib.sha256(self.data).hexdigest()
-        self.api(sha)                                  # ModelScope vouches for its own copy ...
-        pins = {**setup.REPO_PINS, REPO: {**setup.REPO_PINS[REPO], Path(PATH).name: (len(self.data), "1" * 64)}}
-        with mock.patch.object(setup, "REPO_PINS", pins), mock.patch.object(setup, "say"),                 self.assertRaises(SystemExit):         # ... but it is not the pinned file
-            setup.download(HF_URL, self.dst)
-        self.assertFalse(self.dst.exists())
-        pins[REPO][Path(PATH).name] = (len(self.data), sha)
-        with mock.patch.object(setup, "REPO_PINS", pins):
-            setup.download(HF_URL, self.dst)
+    def test_skip_a_different_modelscope_copy_before_downloading_it(self):
+        pinned = bytes([self.data[0] ^ 1]) + self.data[1:]    # same size, different file
+        sha = hashlib.sha256(pinned).hexdigest()
+        self.api(hashlib.sha256(self.data).hexdigest())
+        rev = setup.HF_REVISIONS[REPO]
+        path = f"{REPO}/resolve/{rev}/{PATH}"
+        f = self.www / path
+        f.parent.mkdir(parents=True)
+        f.write_bytes(pinned)
+        pins = {REPO: {Path(PATH).name: (len(pinned), sha)}}
+        with mock.patch.object(setup, "REPO_PINS", pins), mock.patch.object(setup, "warn") as warn:
+            setup.download(self.local_url, self.dst)
+        self.assertIn("ModelScope", str(warn.call_args))
+        self.assertNotIn(f"/models/{REPO}/resolve/master/{PATH}", self.server.gets)
+        self.assertIn("/" + path, self.server.gets)
+        self.assertEqual(self.dst.read_bytes(), pinned)
         self.assertIn("sha256 " + sha, self.dst.with_name(self.dst.name + ".done").read_text())
+
+    def test_the_pin_decides_over_what_modelscope_publishes(self):
+        """Even when ModelScope reports the pinned hash, check the bytes it actually serves."""
+        self.api("1" * 64)
+        pins = {REPO: {Path(PATH).name: (len(self.data), "1" * 64)}}
+        with mock.patch.object(setup, "REPO_PINS", pins), self.assertRaises(SystemExit):
+            setup.download(self.local_url, self.dst)
+        self.assertFalse(self.dst.exists())
+        self.assertFalse(self.dst.with_name(self.dst.name + ".done").exists())
+
+    def test_keep_modelscope_for_matching_earlier_or_unknown_hash(self):
+        sha = hashlib.sha256(self.data).hexdigest()
+        cases = ((sha, sha, ()), (sha, "1" * 64, (sha,)), ("unknown", sha, ()), ("", sha, ()))
+        for i, (published, pin, also) in enumerate(cases):
+            with self.subTest(published=published, pin=pin):
+                setup._ms_files.clear()
+                self.api(published)
+                self.server.gets.clear()
+                dst = self.dst.with_name(str(i))
+                pins = {REPO: {Path(PATH).name: (len(self.data), pin)}}
+                with mock.patch.object(setup, "REPO_PINS", pins):
+                    setup.download(self.local_url, dst, also=also)
+                self.assertIn(f"/models/{REPO}/resolve/master/{PATH}", self.server.gets)
+                self.assertEqual(dst.read_bytes(), self.data)
+                self.assertIn("sha256 " + sha, dst.with_name(dst.name + ".done").read_text())
 
     def test_falls_back_when_modelscope_is_silent(self):
         calls = []
