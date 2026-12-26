@@ -150,5 +150,41 @@ class RestoreReasoningToolCall(unittest.TestCase):
         self.assertIn("<think>\nplan the call\n</think>", prompt)
 
 
+class RestoreDsmlToolCall(unittest.TestCase):
+    def test_omitted_reasoning_reproduces_the_prompt_with_the_original_whitespace(self):
+        from serve import dsml
+
+        tok = ByteTokenizer()
+        thought = " plan the call\n"
+        reply = (thought + '</think>\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name="get">\n'
+                 '<｜DSML｜ parameter name="q" string="true">x</｜DSML｜ parameter>\n'
+                 '</｜DSML｜ invoke>\n</｜DSML｜ calls>')
+        engine = MockEngine(tok, [reply, "done</think>ok"], max_context=8192)
+        svc = Service(engine, tok, ChatTemplate(dsml.FIXTURE_TEMPLATE))
+        svc.set_family("deepseek41")
+        self.addCleanup(svc.set_family, None)
+        httpd = serve(svc, port=0)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        def chat(messages):
+            data = {"messages": messages, "tools": RestoreReasoningToolCall.TOOLS, "max_tokens": 512}
+            req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/v1/chat/completions",
+                                         data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read())["choices"][0]["message"]
+
+        user = {"role": "user", "content": "find x"}
+        answer = chat([user])
+        self.assertEqual(answer["reasoning_content"], thought)
+        result = {"role": "tool", "tool_call_id": answer["tool_calls"][0]["id"], "content": "found"}
+        chat([user, answer, result])
+        expected = engine.last_prompt
+        self.assertIn(thought + "</think>", tok.decode(expected))
+        del answer["reasoning_content"]
+        chat([user, answer, result])
+        self.assertEqual(engine.last_prompt, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
