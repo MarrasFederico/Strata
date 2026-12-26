@@ -647,6 +647,18 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
     std::string line;
     unsigned long long counter = 0;
     std::vector<Pic> held;   // the pictures the state holds (start, hash, span)
+    const char* debug_env = std::getenv("STRATA_DS4_PREFIX_DEBUG");
+    const bool prefix_debug = debug_env && std::strcmp(debug_env, "1") == 0;
+    const auto trace_points = [&](const char* phase) {
+        if (!prefix_debug) return;
+        std::string points;
+        for (int64_t p : m.check_positions()) {
+            if (!points.empty()) points += ',';
+            points += std::to_string(p);
+        }
+        std::fprintf(stderr, "maya ds4 serve: prefix-debug: phase=%s pos=%lld points=%s\n",
+                     phase, (long long) m.pos(), points.empty() ? "-" : points.c_str());
+    };
     // (DS4_SERVE_DUMP=<prefix>, tests: request i's logits - the prompt's last row, then every decode step's rows - into
     //  <prefix>.<i>.f32, to compare a request's logits byte for byte across processes and histories)
     const char* dump_prefix = std::getenv("DS4_SERVE_DUMP");
@@ -1166,10 +1178,12 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
             m.reset();
             held.clear();
         }
+        trace_points("before");
         const auto& st = m.tokens();
         const size_t n_state = st.size();
         size_t c = 0;
         while (c < n_state && c < r.ids.size() && st[c] == r.ids[c]) ++c;
+        const size_t c_raw = c;
         // the same tokens with another picture (or none) do not share the state from that picture's span on
         auto same = [](const std::vector<Pic>& v, const Pic& q) {
             for (const Pic& x : v)
@@ -1182,12 +1196,15 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
             if ((size_t) q.start < c && !same(pics, q)) c = (size_t) q.start;
         size_t from = 0;
         bool took = false, continued = false;   // (continued: the conversation goes on - its anchor stays)
+        const char* sel = "reset";
+        int64_t best_cp = -1;
         // the conversation continues, reused in place - a conversation has to be in the model first: a fresh engine
         // (the start of a run, so every restart) holds 0 tokens, and every prompt "continues" that to token 0; taken
         // as a continuation, the take below would never run for the folder's conversations, the case they are for
         if ((n_state > 0 || slot_max <= 0) && c == n_state && n_state < r.ids.size()) {   // (slots off: as before)
             from = n_state;
             continued = true;
+            sel = n_state ? "live" : "empty";
         }
         else {
             // CONVERSATION SLOTS: this prompt does not continue the conversation in the model - that one is set aside
@@ -1196,6 +1213,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
             if (held.empty()) slot_put("");
             const int64_t limit = (int64_t) std::min(c, r.ids.size() - 1);
             const int64_t rs = m.restorable(limit);
+            best_cp = rs;
             bool whole = false;
             // (a kept shared start, when it covers more than the state itself can go back to; a kept conversation only
             //  when it covers more than either)
@@ -1206,14 +1224,24 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
                 from = back;
                 took = true;
                 continued = whole;
+                sel = "slot";
             } else if (pi >= 0 && prefix_take(pi)) {
                 from = plen;
                 took = true;   // (the state that comes back holds no pictures)
-            } else if (rs >= 0 && m.restore(limit))
+                sel = "prefix";
+            } else if (rs >= 0 && m.restore(limit)) {
                 from = (size_t) m.pos();
-            else m.reset();
+                sel = "checkpoint";
+            } else m.reset();
         }
         if (took || from == 0) held.clear();   // (a slot is text only: the state that comes back holds no pictures)
+        if (prefix_debug) {
+            std::fprintf(stderr,
+                         "maya ds4 serve: prefix-debug: rid=%lld prior=%zu prompt=%zu token_lcp=%zu "
+                         "picture_lcp=%zu best_cp=%lld selected=%s reused=%zu\n",
+                         r.rid, n_state, r.ids.size(), c_raw, c, (long long) best_cp, sel, from);
+            std::fflush(stderr);
+        }
         if ((int64_t) r.ids.size() + std::max(0LL, r.max_new) > m.max_context()) {
             std::printf("ERR%s the prompt (%zu tokens) and max_new %lld are more than the context %lld\n", tag.c_str(),
                         r.ids.size(), r.max_new, (long long) m.max_context());
@@ -1468,6 +1496,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
         held = std::move(P.pics);
         m.checkpoint(0);
         if (!P.continued && slot_max > 0) m.pin();   // (a new run of prompts: where it may be rendered again from)
+        trace_points("saved");
     };
     const auto prompt_in = [&](Req& r, bool geni, const std::string& tag, const std::function<bool()>& stop_now,
                                Prompt& P) -> bool {
@@ -1613,6 +1642,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
             m.reset();
             held.clear();
         }
+        trace_points(finish);
         m.save_profile();
     }
     // ---- SEVERAL CONVERSATIONS AT ONCE (--parallel <n>: READY ... multi=<n>).  GEN lines carry rid=<id>, and every
