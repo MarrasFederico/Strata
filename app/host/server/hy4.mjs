@@ -35,7 +35,7 @@ export function hy4NormalizeEffort(value, allowMax = false) {
 export const HY4_VISION_MODES = ['auto', 'cpu', 'gpu'];
 /** Current Hy4.1-Flash auto-tuning schema version for stale auto-default migration (pilot). */
 export const HY4_TUNING_VERSION = 'hy41-v1';
-const HY4_AUTO_FLAGS = new Set(['--context', '--expert-vram', '--vision-mode', '--draft', '--draft-model', '--draft-max', '--mtp', '--draft-tokens', '--resident-experts', '--prefill-chunk']);
+const HY4_AUTO_FLAGS = new Set(['--context', '--expert-vram', '--vision-mode', '--draft', '--draft-model', '--draft-max', '--draft-window', '--mtp', '--draft-tokens', '--resident-experts', '--prefill-chunk']);
 export const isHy4Gguf = config => config?.arch === HY4_GGUF_ARCH;
 export const isHy4 = config => config?.arch === HY4_ARCH || isHy4Gguf(config) || /(^|[\\/:])strata-hy4(\.exe)?$/i.test(String(config?.exe ?? ''));
 export const isHy4Family = family => family === HY4_FAMILY;

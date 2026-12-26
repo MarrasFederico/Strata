@@ -169,6 +169,20 @@ test('pilot 1: hy4StampAutoDefaults & hy4AutoMigrate refresh stale auto-defaults
   assert.equal(migrated.args[migrated.args.indexOf('--vision-mode') + 1], 'cpu');
 });
 
+test('Hy4 GGUF migrates the automatic draft window with the drafter and preserves an explicit choice', () => {
+  const cfg = hy4StampAutoDefaults(ggufCfg);
+  assert.deepEqual(cfg.auto_args.slice(-2), ['--draft-window', 'confidence']);
+  const off = hy4AutoMigrate({ ...cfg, tuning_version: 'old' }, []).config;
+  assert.ok(!off.args.includes('--draft-window'));
+  assert.ok(!off.args.includes('confidence'));
+
+  const pinned = hy4StampAutoDefaults(ggufCfg, ['--draft-window', 'confidence']);
+  assert.ok(!pinned.auto_args.includes('--draft-window'));
+  const fresh = hy4AutoMigrate({ ...pinned, tuning_version: 'old' }, ['--draft-window', 'fixed']).config;
+  assert.deepEqual(fresh.args.slice(-2), ['--draft-window', 'confidence']);
+  assert.equal(fresh.args.filter(a => a === '--draft-window').length, 1);
+});
+
 test('pilot 2: hy4SpeedHealth formats plain-English bottleneck diagnostics and other-app VRAM pressure warning', () => {
   const healthy = hy4SpeedHealth(ggufCfg, { expert_vram_hit_pct: 92, engram_tier: 'async NVMe', dfly_state: 'on', dfly_speedup: 2.3 });
   assert.equal(healthy.ok, true);
