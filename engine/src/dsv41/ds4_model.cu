@@ -1600,6 +1600,11 @@ struct Model::Impl {
     float c_margin = env_f("DS4_CACHE_MARGIN", 1.25f), c_bonus = env_f("DS4_CACHE_BONUS", 1.0f),
           c_decay = env_f("DS4_CACHE_DECAY", 0.9f);
     int c_inflight = std::max(1, (int) env_f("DS4_CACHE_INFLIGHT", (float) kMaxSwaps));
+    bool trace_swaps = [] {
+        const char* v = std::getenv("DS4_TRACE_SWAPS");
+        return v && v[0] == '1' && v[1] == '\0';
+    }();
+    int64_t trace_req = 0, trace_step = 0;
     // the RAM tier (a GGUF's in-place experts, as GLM's: the hottest in VRAM, the next hottest here, the coldest in the
     // files): RAM slots of one expert blob each, filled at load with the hottest experts VRAM does not hold, so the
     // CPU lane reads them from RAM; between windows (cache_tick) a hotter expert from the files takes the place of the
@@ -1737,6 +1742,10 @@ struct Model::Impl {
     // between requests (the serve loop, the CLI's prompt): the switch back on, when the page cache lost most of what
     // the last answer left in it
     void begin_request() {
+        if (trace_swaps) {
+            ++trace_req;
+            trace_step = 0;
+        }
         if (!disk_skip_auto) return;
         SkipAuto& a = sk_auto;
         ++a.requests;
@@ -9510,7 +9519,7 @@ struct Model::Impl {
                 for (int e = 0; e < l.n_exp; ++e)
                     if (l.slot[(size_t) e] < 0 && l.heat[(size_t) e] >= 2.0f) l.cpu_hits.push_back(e);
             }
-            cache_tick_swaps(0);
+            cache_tick_swaps(0, "prompt_settle");
             if (sw_inflight == 0) break;   // (nothing queued: every layer's best CPU-lane expert is not hotter than its coldest VRAM one)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -9584,7 +9593,7 @@ struct Model::Impl {
                 for (int e = 0; e < l.n_exp; ++e)
                     if (l.slot[(size_t) e] < 0 && l.heat[(size_t) e] >= 2.0f) l.cpu_hits.push_back(e);
             }
-            cache_tick_swaps(0);
+            cache_tick_swaps(0, "idle_settle");
             if (sw_inflight == 0) break;   // (nothing queued: no layer's best CPU-lane expert is hotter than its coldest VRAM one)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -9595,7 +9604,7 @@ struct Model::Impl {
     void cache_tick(int T) {
         tick_begin();
         rc_tick();
-        cache_tick_swaps(T);
+        cache_tick_swaps(T, "window");
         tick_flush();
         store_sync();
         store_watch();
@@ -9612,9 +9621,9 @@ struct Model::Impl {
         const size_t n = store->shrink_chunks(chunks);
         if (n > 0) std::fprintf(stderr, "ds4: RAM store: %.1f GB free: gave back %zu chunks (%zu slots left)\n", avail / 1e9, n, store->slots_allocated());
     }
-    void cache_tick_swaps(int T) {
+    void cache_tick_swaps(int T, const char* cause) {
         if (!o.expert_cache || cache_ths.empty()) return;
-        cache_switch();
+        cache_switch(cause, T);
         decay_tokens += T;
         if (decay_tokens >= 256) {   // older use counts less: x0.9 every 256 tokens
             decay_tokens = 0;
@@ -9962,10 +9971,10 @@ struct Model::Impl {
             }
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
-        cache_switch();
+        cache_switch("drain", 0);
     }
     // the moves that landed, switched in (between windows: nothing reads the tables or the tier meanwhile)
-    void cache_switch() {
+    void cache_switch(const char* cause, int T) {
         std::vector<Swap> ready;
         std::vector<RamSwap> rready;
         {
@@ -10043,6 +10052,17 @@ struct Model::Impl {
             l.sw_in = -1;
             --sw_inflight;
             ++st.swaps;
+        }
+        // Every VRAM move in this snapshot has now been applied. Keep empty ticks so two runs
+        // can be aligned, and format outside the lock and the table updates.
+        if (trace_swaps) {
+            std::string ids;
+            for (const Swap& sw : ready) {
+                if (!ids.empty()) ids += ',';
+                ids += std::to_string(sw.layer) + ":" + std::to_string(sw.in) + ":" + std::to_string(sw.out);
+            }
+            std::fprintf(stderr, "ds4: swap_trace req=%lld step=%lld cause=%s T=%d n=%zu swaps=%s\n",
+                         (long long) trace_req, (long long) ++trace_step, cause, T, ready.size(), ids.c_str());
         }
     }
     // the next moves: per layer the hottest CPU-lane expert the windows used, in place of the coldest VRAM one (and of
