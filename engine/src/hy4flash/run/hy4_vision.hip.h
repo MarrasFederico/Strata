@@ -708,8 +708,20 @@ struct VisionEncoder {
             if (vi.is_gguf) {
                 if (!pack_gguf_mmproj_host(path, h_w, err)) return false;
             } else {
-                h_w.resize((size_t)bytes);
-                read_file_parallel(path, vi.sec1_off, vi.sec1_len, h_w.data(), &t_load, "vision(cpu)");
+                // A vector need not have the 4 KiB alignment required by the direct reader.
+                AlignedFile file;
+                if (!file.open(path, false)) {
+                    err = "cannot open the vision shard for CPU loading";
+                    return false;
+                }
+                std::vector<uint8_t> weights((size_t)bytes);
+                const double t0 = now_s();
+                if (file.read_at(vi.sec1_off, weights.data(), (size_t)vi.sec1_len) != vi.sec1_len) {
+                    err = "short read of the vision shard on CPU";
+                    return false;
+                }
+                t_load = now_s() - t0;
+                h_w.swap(weights);
             }
             cpu_mode = true;
             loaded = true;
