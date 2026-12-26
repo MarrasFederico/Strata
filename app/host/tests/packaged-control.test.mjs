@@ -348,6 +348,24 @@ test('createControl asks the CLI for the engine, models and runtime and reads th
   assert.equal(createControl({ control: null }), null);
 });
 
+test('installedModels uses a 120s deadline with and without installDir', async () => {
+  const seen = [];
+  const payload = { ok: true, models: [{ id: 'demo' }] };
+  const control = createControl({
+    control: { dir: '/c', python: '/p', cli: '/c/strata.py', bundle: { version: '9' } },
+    run: async (args, { timeoutMs }) => {
+      seen.push({ args, timeoutMs });
+      return { code: 0, json: payload, text: '', stderr: '' };
+    },
+  });
+  assert.deepEqual(await control.installedModels(), payload);
+  assert.deepEqual(await control.installedModels({ installDir: 'D:\\Strata' }), payload);
+  assert.deepEqual(seen, [
+    { args: ['models', 'list', '--installed', '--output', 'json'], timeoutMs: 120_000 },
+    { args: ['models', 'list', '--installed', '--install-dir', 'D:\\Strata', '--output', 'json'], timeoutMs: 120_000 },
+  ]);
+});
+
 test('packaged: the catalog offers no picture reading, an install asks for none by default and for it only when Read pictures was ticked', async () => {
   const f = packagedFixture();
   try {

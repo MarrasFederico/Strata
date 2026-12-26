@@ -388,7 +388,7 @@ export function createControl({ control = findControl(), env = process.env, run 
       return pending;
     },
     async installedModels({ installDir = null } = {}) {
-      const result = await call(['models', 'list', '--installed', ...(installDir ? ['--install-dir', installDir] : []), '--output', 'json'], { timeoutMs: 60_000 });
+      const result = await call(['models', 'list', '--installed', ...(installDir ? ['--install-dir', installDir] : []), '--output', 'json'], { timeoutMs: 120_000 });
       if (result.code !== 0 || !result.json) throw failure(result, 'The installed models could not be read.');
       return result.json;
     },
