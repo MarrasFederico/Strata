@@ -251,7 +251,8 @@ def normalize_image(data: bytes) -> bytes:
         raise ValueError("unsupported image format for Muse Glimmer (install pillow for conversion)") from None
     try:
         with Image.open(io.BytesIO(raw), formats=_NATIVE_FORMATS) as im:
-            if getattr(im, "is_animated", False):
+            # Pillow counts auxiliary MPO pictures as frames. Convert the primary picture to a still PNG below.
+            if im.format != "MPO" and getattr(im, "is_animated", False):
                 raise ValueError("Muse Glimmer requires a still image")
             _check_dims_limit(im.size)
             fmt = (im.format or "").upper()

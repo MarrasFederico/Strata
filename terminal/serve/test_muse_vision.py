@@ -43,6 +43,35 @@ class MuseImages(unittest.TestCase):
         with self.assertRaises(ValueError):
             vision.markers([200092], 2)
 
+    def test_mpo_uses_first_picture_but_animated_png_is_rejected(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        from serve import muse_kind
+
+        first = Image.new("RGB", (16, 8), "red")
+        other = Image.new("RGB", (16, 8), "blue")
+        buf = io.BytesIO()
+        first.save(buf, "MPO", save_all=True, append_images=[other])
+        mpo = buf.getvalue()
+        with Image.open(io.BytesIO(mpo)) as primary:
+            self.assertEqual(primary.n_frames, 2)
+            expected = primary.convert("RGB").tobytes()
+        with self.subTest(path="normalize"):
+            with Image.open(io.BytesIO(muse_kind.normalize_image(mpo))) as still:
+                self.assertEqual(still.format, "PNG")
+                self.assertEqual(still.size, first.size)
+                self.assertEqual(still.convert("RGB").tobytes(), expected)
+        with self.subTest(path="rgb"):
+            self.assertEqual(vision.rgb(mpo), struct.pack("<II", *first.size) + expected)
+
+        buf = io.BytesIO()
+        first.save(buf, "PNG", save_all=True, append_images=[other], duration=100)
+        for decode in (muse_kind.normalize_image, vision.rgb):
+            with self.subTest(path=decode.__name__), self.assertRaisesRegex(ValueError, "still image"):
+                decode(buf.getvalue())
+
     def test_rgb(self):
         try:
             from PIL import Image
