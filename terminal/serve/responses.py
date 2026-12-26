@@ -239,8 +239,13 @@ def input_messages(req: dict) -> list[dict]:
                 raise ResponsesError(f"unknown message role {role!r}", param + ".role")
             content = _content(item.get("content"), param + ".content")
             if role == "assistant":
-                turn(content if isinstance(content, str) else "".join(
-                    p.get("text", "") for p in content if p.get("type") == "text"))
+                text = content if isinstance(content, str) else "".join(
+                    p.get("text", "") for p in content if p.get("type") == "text")
+                # Some clients send the assistant's text after its calls, before any results.
+                if open_turn is not None and unanswered and not open_turn["content"] and not thinking:
+                    open_turn["content"] = text
+                else:
+                    turn(text)
             else:
                 open_turn = None
                 thinking.clear()

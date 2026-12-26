@@ -124,6 +124,19 @@ class ToolResultNames(unittest.TestCase):
             {"type": "function_call_output", "call_id": "a", "output": "sunny"}]})
         self.assertEqual(messages[-1]["name"], "get_weather")
 
+    def test_responses_text_after_calls_keeps_their_result_names(self):
+        frontend.use_family("muse")
+        calls = [{"type": "function_call", "call_id": "a", "name": "get_weather", "arguments": "{}"},
+                 {"type": "function_call", "call_id": "b", "name": "get_time", "arguments": "{}"}]
+        text = {"role": "assistant", "content": [{"type": "output_text", "text": "Checking."}]}
+        results = [{"type": "function_call_output", "call_id": "b", "output": "12:00"},
+                   {"type": "function_call_output", "call_id": "a", "output": "sunny"}]
+        messages = responses.input_messages({"input": [*calls, text, *results]})
+        self.assertEqual(messages, responses.input_messages({"input": [text, *calls, *results]}))
+        self.assertEqual([m["name"] for m in messages[1:]], ["get_weather", "get_time"])
+        after = responses.input_messages({"input": [*calls, *results, text]})
+        self.assertEqual(after[-1], {"role": "assistant", "content": "Checking."})
+
     def test_other_families_get_no_name(self):
         for family in (None, "hy4"):
             frontend.use_family(family)
