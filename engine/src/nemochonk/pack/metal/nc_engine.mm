@@ -4730,7 +4730,11 @@ static int run_serve_protocol(Engine& eng, uint32_t ctx, int eos_id, const std::
                     }
                     for (const auto& c : pp->ckpts) {
                         const size_t pc = c.toks.size();
-                        if (pc >= ids.size() || pc <= best_parked_len) continue;
+                        if (pc >= ids.size() || pc < best_parked_len) continue;
+                        // A whole parked match restores no draft state. Its own end checkpoint can carry it.
+                        if (pc == best_parked_len &&
+                            (best_parked != pp.get() || best_parked_ck ||
+                             !c.has_mtp || !c.ss.valid || c.ss.next != pc)) continue;
                         if (metal_lcp(c.toks, ids, pc) < pc) continue;
                         best_parked = pp.get();
                         best_parked_ck = &c;
