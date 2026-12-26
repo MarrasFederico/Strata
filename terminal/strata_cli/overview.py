@@ -456,7 +456,16 @@ def render(model: dict, *, width: int, height: int, connection: str, connection_
         link += f" of x{int(g['pcie_width_max'])}"
     # 0217 item 16: a card at rest runs its link slower to save power (NVML: Gen1 on a Gen4 card); the tile says so instead of reading like a slot that is limited
     gmax = g.get("pcie_gen_max")
-    link_note = f"idle, max Gen{int(gmax)}" if g["pcie_gen"] and gmax and g["pcie_gen"] < gmax else ""
+    if g["pcie_gen"] and gmax and g["pcie_gen"] < gmax:
+        pcie_sub = f"idle, max Gen{int(gmax)}"
+    elif ncards:
+        pcie_sub = (f"slowest of {ncards} cards", "slowest card")
+    elif g["pcie_rx"] is not None:
+        pcie_sub = (f"to GPU {fmt(g['pcie_rx'])} MB/s", f"{fmt(g['pcie_rx'])} MB/s")
+    elif (g["pcie_gen"] or g["pcie_width"]) and all(v is None for v in g["pcie_hist"]):
+        pcie_sub = "link only"
+    else:
+        pcie_sub = "to GPU --"
     cpu_sub = ((f"{int(c['sockets'])} CPUs {dot} {int(c['cores'])} cores", f"{int(c['sockets'])} CPUs") if c.get("sockets") and c["sockets"] > 1 and c["cores"] else
                (f"{int(c['cores'])} cores {dot} {int(c['threads'])} threads", f"{int(c['cores'])} cores", f"{int(c['threads'])} threads") if c["cores"] and c["threads"] else
                f"{int(c['threads'])} threads" if c["threads"] else "")
@@ -472,9 +481,7 @@ def render(model: dict, *, width: int, height: int, connection: str, connection_
               tile_w, accent=accent, box_style=box_style),
         (_tile("PCIe", "not used", ("memory is shared", "memory shared"), spark([], inner, glyphs, lo=0), tile_w, accent=accent, box_style=box_style)
          if unified else
-         _tile("PCIe", link, link_note if link_note else (f"slowest of {ncards} cards", "slowest card") if ncards else
-               ((f"to GPU {fmt(g['pcie_rx'])} MB/s", f"{fmt(g['pcie_rx'])} MB/s") if g["pcie_rx"] is not None else "to GPU --"),
-               spark(g["pcie_hist"], inner, glyphs, lo=0), tile_w, accent=accent, box_style=box_style)),
+         _tile("PCIe", link, pcie_sub, spark(g["pcie_hist"], inner, glyphs, lo=0), tile_w, accent=accent, box_style=box_style)),
         _tile("CPU", f"{fmt(c['load'])} %", cpu_sub, spark(c["hist"], inner, glyphs, lo=0, hi=100), tile_w, accent=accent, box_style=box_style),
         _tile("Disk read", f"{fmt(d['read'], 1)} MB/s", f"write {fmt(d['write'], 1)} MB/s" if d["write"] is not None else "write --",
               spark(d["hist"], inner, glyphs, lo=0), tile_w, accent=accent, box_style=box_style),

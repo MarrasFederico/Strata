@@ -158,6 +158,26 @@ class Draw(unittest.TestCase):
         self.assertIn("1-6 views", text)
         self.assertNotIn("7 Connect", text)
 
+    def test_pcie_link_only_when_traffic_is_missing(self):
+        m = metrics()
+        hw = m["hardware"]
+        hw.pop("gpu_pcie_rx_mb")
+        m["history"].pop("gpu_pcie_rx_mb")
+        for width in (78, 110):
+            text = draw(overview.build(m), width=width)
+            self.assertIn("Gen4 x16", text)
+            self.assertIn("link only", text)
+            self.assertNotIn("to GPU --", text)
+
+        hw["gpu_pcie_rx_mb"] = 0
+        self.assertIn("to GPU 0 MB/s", draw(overview.build(m)))
+        hw["gpu_pcie_rx_mb"] = None
+        m["history"]["gpu_pcie_rx_mb"] = [0, None]
+        self.assertIn("to GPU --", draw(overview.build(m)))
+        m["history"]["gpu_pcie_rx_mb"] = [None]
+        hw["gpu_pcie_gen"] = hw["gpu_pcie_width"] = None
+        self.assertNotIn("link only", draw(overview.build(m)))
+
     def test_ascii_mode_has_no_glyphs_the_classic_windows_console_font_lacks(self):
         text = draw(overview.build(metrics()), glyphs="ascii", color=False)
         for bad in "▁▂▃▄▅▆▇█░╭╮╰╯✓●":
