@@ -9,12 +9,13 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import {
   isHy4, isHy4Gguf, isHy4Family, isHy4GgufModel,
-  hy4VisionShard, hy4VisionMode, withoutHy4Vision, withoutHy4GgufDrafting,
+  hy4VisionShard, hy4VisionMode, withoutHy4Vision, hy4GgufDraftingOff, withoutHy4GgufDrafting,
   hy4StampAutoDefaults, hy4AutoMigrate, hy4SpeedHealth, hy4NormalizeEffort,
   HY4_GGUF_MODELS, HY4_SWA_KV_FP16_128K_GIB, HY4_SWA_KV_Q8_128K_GIB, HY4_TUNING_VERSION, HY41_EFFORTS,
   HY4_CONTEXTS as HY4_SERVER_CONTEXTS, HY4_MAX_CONTEXT, HY4_DEFAULT_PARALLEL, HY4_PARALLEL_CHOICES,
 } from '../server/hy4.mjs';
 import { checkRunConfig } from '../server/run-config-check.mjs';
+import { validateNativeSettings } from '../server/native-settings.mjs';
 
 const root = join(import.meta.dirname, '..');
 const bundle = async entry => {
@@ -68,6 +69,19 @@ test('the picture reader of a GGUF build is --vision-shard with --vision-mode cp
     '--native', 'Hy4.1-flash-IQ2_CH-00001-of-00002.gguf', '--pack', 'p', '--context', '131072', '--expert-vram', '14.5',
     '--draft', 'dfly2.1', '--draft-model', 'Hy4.1-flash-DFly2.1-Q8_0.gguf', '--draft-max', '5', '--draft-window', 'confidence',
   ]);
+});
+
+test('Hy4 setup switches built-in MTP off even when the external drafter is selected', () => {
+  for (const drafting of ['dfly', 'dfly2.1']) {
+    const cfg = { ...ggufCfg, drafting, mtp: false, args: ['--draft', drafting, '--draft-model', 'draft.gguf'] };
+    assert.equal(hy4GgufDraftingOff(cfg), false);
+    assert.equal(hy4GgufDraftingOff({ ...cfg, drafting: 'off' }), true);
+    assert.equal(hy4GgufDraftingOff({ ...cfg, drafting: undefined }), true);
+    assert.equal(hy4GgufDraftingOff({ ...cfg, args: ['--draft', drafting, '--draft-model', '--context', '8192'] }), true);
+    assert.equal(hy4GgufDraftingOff({ ...cfg, args: ['--draft', 'other', '--draft-model', 'd.gguf'] }), true);
+  }
+  assert.equal(hy4GgufDraftingOff({ mtp: true, drafting: 'mtp' }), false);
+  assert.equal(hy4GgufDraftingOff({ mtp: true, drafting: 'off' }), true);
 });
 
 test('drafting off takes DFly2.1 or built-in MTP out cleanly', () => {
@@ -131,12 +145,22 @@ test('run-config check accepts Hy4.1-Flash DFly2.1, no_think reasoning_effort, a
   assert.equal(checked.issues.length, 0, JSON.stringify(checked.issues));
 });
 
+test('native settings accept the external DFly choices written by Hy4 GGUF setup', () => {
+  for (const drafting of ['dfly', 'dfly2.1']) {
+    const values = { drafting, mtp: false, env: { STRATA_HY4_FLASH_CPU_WORKERS: '8' } };
+    assert.deepEqual(validateNativeSettings(values, ggufCfg), values);
+    assert.throws(() => validateNativeSettings(values, { arch: 'qwen4exp' }), /Drafting/);
+    assert.throws(() => validateNativeSettings(values), /Drafting/);
+  }
+  assert.throws(() => validateNativeSettings({ drafting: 'dfly2.10' }, ggufCfg), /Drafting/);
+});
+
 test('the host sets up a GGUF build with the engine step, no Qwen draft plan, and a context only when picked', () => {
   const control = src('server/native-control.mjs');
   assert.match(control, /\(!isHy4Family\(args\.family\)\|\|isHy4GgufModel\(args\.model\)\)&&!isInklingFamily/);
   assert.match(control, /args\.contextChosen===true\?\{\}:\{context:undefined\}/);
   assert.match(control, /isHy4Gguf\(readJson\(configFile\)\)\)return null/);
-  assert.match(control, /&&isHy4Gguf\(cfg\)&&Array\.isArray\(cfg\.args\)\)cfg\.args=withoutHy4GgufDrafting\(cfg\.args\)/);
+  assert.match(control, /isHy4Gguf\(cfg\)&&hy4GgufDraftingOff\(cfg\)&&Array\.isArray\(cfg\.args\)\)cfg\.args=withoutHy4GgufDrafting\(cfg\.args\)/);
   assert.match(src('server/native-settings.mjs'), /arch==='hy4flash'\|\|arch==='hy4-flash'/);
 });
 

@@ -68,6 +68,15 @@ export function withoutHy4Vision(args) {
   }
   return out;
 }
+/** Setup disables built-in MTP when it selects DFly. Preserve the requested external drafter and its model together. */
+export function hy4GgufDraftingOff(config) {
+  if (config.drafting === 'off') return true;
+  if (config.mtp !== false) return false;
+  const { drafting, args } = config;
+  if ((drafting !== 'dfly' && drafting !== 'dfly2.1') || !Array.isArray(args)) return true;
+  const kind = args.indexOf('--draft'), model = args.indexOf('--draft-model');
+  return kind < 0 || args[kind + 1] !== drafting || model < 0 || !args[model + 1] || String(args[model + 1]).startsWith('--');
+}
 /** A Hy4.1-Flash GGUF start without its speculative drafter: DFly2.1 (`--draft dfly2.1`, `--draft-model F`, `--draft-max N`, `--draft-window MODE`) or built-in MTP (`--mtp`, `--draft-tokens N`). */
 export function withoutHy4GgufDrafting(args) {
   const list = (Array.isArray(args) ? args : []).map(String), out = [];
