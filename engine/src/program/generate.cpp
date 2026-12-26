@@ -275,6 +275,7 @@ using DraftReady = DraftControl::Readiness;
 static bool g_nv8211_main = false;
 #if defined(STRATA_GPU_METAL)
 #include <functional>
+#include "strata/core/metal_wait_snapshot.hpp"
 namespace strata::metal_engine {
 void set_model_shard(const char* shard1);   // metal/src/engine/window.cpp
 void set_expert_profile(const char* path);  // metal/src/engine/window.cpp: --expert-profile
@@ -32556,6 +32557,10 @@ int main(int argc, char** argv) {
                                drive.d.pcie_experts};
             };
             const DecSnap ds0 = dec_snap();
+#if defined(STRATA_GPU_METAL)
+            const auto stream0 = dec_timing ? ::strata::metal_engine::stream_wait_snapshot()
+                                            : ::strata::metal_engine::MetalWaitSnapshot{};
+#endif
             double dt_run = 0, dt_commit = 0, dt_draft = 0;
             double dt_adapt_wait = 0, dt_adapt_join = 0;   // the tier's wait before a window / join after the draft (ms, summed)
             const int64_t dt_sw0 = ajob ? a_swapped : adapt_nswaps;
@@ -35607,6 +35612,9 @@ int main(int argc, char** argv) {
             }
             if (dec_timing && dec_windows > 0) {
                 const DecSnap d1 = dec_snap();
+#if defined(STRATA_GPU_METAL)
+                const auto waits = stream0.delta_to(::strata::metal_engine::stream_wait_snapshot());
+#endif
                 const double w = (double) dec_windows, L = (double) g.n_layers;
                 if (!pl_ran) {
                     const double dt_other = decode_ms - dt_adapt_wait - dt_run - dt_commit - dt_draft - dt_adapt_join;
@@ -35644,6 +35652,14 @@ int main(int argc, char** argv) {
                     if (st == 0) std::fprintf(stderr, "strata decode GPU stages (ms/window):%s\n", pr.c_str());   // text as before
                     else std::fprintf(stderr, "strata decode GPU stages, stage %d (ms/window):%s\n", st, pr.c_str());
                 }
+#if defined(STRATA_GPU_METAL)
+                if (waits.windows > 0)
+                    std::fprintf(stderr, "strata decode metal stream wait: %llu stream windows, wait %.2f ms "
+                                         "(miss %.2f ms / %llu cuts, late-only %.2f ms / %llu cuts)\n",
+                                 (unsigned long long) waits.windows, waits.wait_ms,
+                                 waits.miss_wait_ms, (unsigned long long) waits.miss_wait_cuts,
+                                 waits.late_wait_ms, (unsigned long long) waits.late_wait_cuts);
+#endif
             }
             if (drive.d.fs) std::fprintf(stderr, "strata serve: %s\n", drive.d.fs->report().c_str());
             if (mask_stats && mk_exch > 0) {   // 3-4: one line per request, STRATA_MASK_STATS=1

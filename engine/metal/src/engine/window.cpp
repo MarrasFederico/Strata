@@ -35,6 +35,7 @@
 #include "strata/core/conversation_cache.hpp"
 #include "strata/core/session.hpp"
 #include "strata/core/dflash2_attention_mode.hpp"
+#include "strata/core/metal_wait_snapshot.hpp"
 #include "strata/core/token_mask.hpp"
 #include "strata/core/q4_arch_switch.hpp"
 #include "strata/core/kqp_switches.hpp"
@@ -5991,6 +5992,14 @@ bool draft_vocab_whole_head() {
 namespace {
 Window* g_the_window = nullptr;
 }
+
+MetalWaitSnapshot stream_wait_snapshot() {
+    const ExpertStream* st = g_the_window ? g_the_window->arena() : nullptr;
+    if (!st) return {};
+    return {st, st->windows(), st->wait_ms(), st->miss_wait_ms(), st->late_wait_ms(),
+            st->miss_wait_cuts(), st->late_wait_cuts()};
+}
+
 // The serve loop's idle hooks for an arena that is not elastic, and for a resident model (generate.cpp next_line,
 // STRATA_METAL_IDLE_RELEASE_MS)
 bool idle_release() { return g_the_window != nullptr && g_the_window->stream_release(); }
