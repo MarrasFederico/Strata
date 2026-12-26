@@ -8790,8 +8790,7 @@ class Service:
                 done["unread_tool_markup"] = {"reason": "cut_off", "chars": 0}
             if (getattr(parser, "tool_channel_text", False) and not hold.calls and not rejected and "unread_tool_markup" not in done
                     and finish == "stop" and "stop_sequence" not in done and not cancel.is_set()):
-                print("[strata] Muse Glimmer wrote to a declared tool channel but no call was parsed. "
-                      "Check the ATEM tags. The reply was returned as text.", flush=True)
+                done["tool_diagnostic"] = "tool_channel_text_without_call"
         yield "done", done
 
 
@@ -9036,6 +9035,10 @@ def openai_chunks(svc: Service, req: dict, ids, thinking, tools, max_new, cancel
                 last["strata_rejected_tool_calls"] = x["rejected_tool_calls"]     # #3796: only when a call was refused as undeclared
             if x.get("unread_tool_markup"):
                 last["strata_unread_tool_markup"] = x["unread_tool_markup"]
+            if req.get("strata_tool_diagnostics") is True and x.get("tool_diagnostic") and not calls and not cancel.is_set():
+                last["strata_tool_diagnostic"] = x["tool_diagnostic"]
+                print("[strata] Muse Glimmer wrote to a declared tool channel but no call was parsed. "
+                      "Check the ATEM tags. The reply was returned as text.", flush=True)
             yield last
     if not answered_done and not cancel.is_set():
         # Every admitted request ends with a "done" event that carries its finish reason. A run that simply stopped (a 200 with one chunk and no

@@ -228,24 +228,63 @@ class ServerRetry(unittest.TestCase):
 
         body = '{"command":"example argument"}'
         atem = '<atem:invoke name="pwsh"><atem:parameter name="command">example argument</atem:parameter></atem:invoke>'
-        self.start([" to=pwsh<|message|>" + body, " to=user<|message|>" + body, " to=other<|message|>" + body,
-                    " to=pwsh<|message|>" + atem])
+        pwsh_text = " to=pwsh<|message|>" + body
+        cases = (
+            (pwsh_text, True, False),
+            (" to=user<|message|>" + body, False, False),
+            (" to=other<|message|>" + body, False, False),
+            (" to=pwsh<|message|>" + atem, False, True),
+        )
+        attempts = [(text, diag, called, stream, {"strata_tool_diagnostics": True})
+                    for stream in (False, True) for text, diag, called in cases]
+        attempts += [(pwsh_text, True, False, stream, extra)
+                     for stream in (False, True)
+                     for extra in ({}, {"strata_tool_diagnostics": False},
+                                   {"strata_tool_diagnostics": "true"},
+                                   {"strata_tool_diagnostics": 1})]
+        self.start([text for text, *_ in attempts])
         self.svc.family = "muse"
         self.svc.muse = True
         self.svc.parser_cls = MuseOutputParser
-        for diagnostic, called in ((True, False), (False, False), (False, False), (False, True)):
+        for index, (_, diagnostic, called, stream, extra) in enumerate(attempts, 1):
+            emit = diagnostic and extra.get("strata_tool_diagnostics") is True
             with mock.patch("serve.server.print", create=True) as log:
-                choice = self.chat()["choices"][0]
+                resp = self.chat(stream=stream, **extra)
+            if stream:
+                chunks = [json.loads(line[6:]) for line in resp.splitlines()
+                          if line.startswith("data: ") and line[6:] != "[DONE]"]
+                self.assertTrue(chunks)
+                for chunk in chunks[:-1]:
+                    self.assertNotIn("strata_tool_diagnostic", chunk)
+                top = chunks[-1]
+                choice = top["choices"][0]
+                content = "".join(c["choices"][0]["delta"].get("content") or "" for c in chunks)
+                tool_calls = [tc for c in chunks for tc in (c["choices"][0]["delta"].get("tool_calls") or [])]
+            else:
+                top = resp
+                choice = top["choices"][0]
+                content = choice["message"].get("content")
+                tool_calls = choice["message"].get("tool_calls")
             self.assertEqual(choice["finish_reason"], "tool_calls" if called else "stop")
             if called:
-                self.assertEqual(choice["message"]["tool_calls"][0]["function"]["name"], "pwsh")
+                self.assertEqual(tool_calls[0]["function"]["name"], "pwsh")
             else:
-                self.assertEqual(choice["message"]["content"], body)
-                self.assertFalse(choice["message"].get("tool_calls"))
+                self.assertEqual(content, body)
+                self.assertFalse(tool_calls)
+            if emit:
+                self.assertEqual(top.get("strata_tool_diagnostic"), "tool_channel_text_without_call")
+            else:
+                self.assertNotIn("strata_tool_diagnostic", top)
             notes = [str(c) for c in log.call_args_list if "declared tool channel" in str(c)]
-            self.assertEqual(len(notes), int(diagnostic))
+            self.assertEqual(len(notes), int(emit))
             self.assertNotIn("example argument", str(notes))
-        self.assertEqual(len(self.engine.prompts), 4)
+            self.assertNotIn("pwsh", str(notes))
+            self.assertEqual(len(self.engine.prompts), index)
+        for extra in ({"max_tokens": 23}, {"stop": "example"}):
+            reply = self.chat(strata_tool_diagnostics=True, **extra)
+            self.assertEqual(reply["choices"][0]["finish_reason"], "length" if "max_tokens" in extra else "stop")
+            self.assertNotIn("strata_tool_diagnostic", reply)
+        self.assertEqual(len(self.engine.prompts), len(attempts) + 2)
 
     def test_an_undeclared_name_is_written_again_as_a_declared_call(self):
         good = call("pwsh", command="Get-ChildItem .\\logs")

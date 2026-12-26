@@ -640,6 +640,12 @@ applies at the next start. Network, key, MCP and program keys are not editable t
   tool the request did not declare. The server window prints the same names (`N <tool_call> block(s) ... went back as text`), and
   `/metrics/prometheus` counts the blocks in `strata:tool_calls_unread_total`. A block that is malformed (not an undeclared name) is counted
   there and in the window, but has no name to list.
+- **Muse Glimmer text in a declared tool channel.** Send `"strata_tool_diagnostics": true` to `/v1/chat/completions`.
+  If a declared tool channel emits text and the turn ends normally without a parsed call, the top-level reply or final
+  streamed chunk carries `"strata_tool_diagnostic": "tool_channel_text_without_call"`. The server also logs a warning.
+  The signal contains no tool name or arguments. The content stays text and `finish_reason` stays `stop`. The signal
+  does not trigger a retry or turn text into a call. It is absent on cancellation, a stop string, a token limit or an
+  existing rejected-call or unread-markup diagnostic.
 - **Anthropic's tool search on `/v1/messages` (#4663).** A tool with `"defer_loading": true` is declared but not listed in the
   prompt; a `tool_reference` block in a `tool_result` (a tool search's result) puts that tool's definition into the prompt where it
   stands, in the form the tool list uses, so loading a tool leaves the prompt's start, and the prompt cache, unchanged. Any other
