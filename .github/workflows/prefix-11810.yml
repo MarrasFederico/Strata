@@ -1,0 +1,100 @@
+# Fork-only diagnostic for Niko1221/Strata#11810. CUDA component versions and
+# checksums from Zhunbao138/Strata, route384-sm89.yml at d807012ee181.
+name: DSV41 prefix diagnostics for Windows
+on:
+  push:
+    branches: [ci/dsv41-prefix-11810]
+    paths: [.github/workflows/prefix-11810.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.repository == 'MarrasFederico/Strata'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      CUDA_PATH: C:\runner-cuda
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: b85e9eafd67fb1095cd891a3ac1b2b8f5f9506a6
+          persist-credentials: false
+          sparse-checkout: |
+            engine/src/dsv41
+            engine/src/platform
+            engine/src/quant
+            engine/include/strata
+            engine/tests/dsv41
+            engine/cmake
+            tools/packaging
+      - name: Verify source and CUDA 12.9.1 components
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne 'b85e9eafd67fb1095cd891a3ac1b2b8f5f9506a6') { throw 'Incorrect engine source' }
+          New-Item -ItemType Directory -Path $env:CUDA_PATH | Out-Null
+          $components = @{
+            'cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-12.9.86-archive.zip' = '227b109663b5e57d2718bcabb24a4ba0d9d4e52d958e327dc476f7c28691be85'
+            'cuda_cccl/windows-x86_64/cuda_cccl-windows-x86_64-12.9.27-archive.zip' = '17aaa7c6b8f94a417d8f3261780b7e34b9cbdfab7513bce86768623b06aa28b5'
+            'cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-12.9.79-archive.zip' = '179e9c43b0735ffe67207b3da556eb5a0c50f3047961882b7657d3b822d34ef8'
+            'libcublas/windows-x86_64/libcublas-windows-x86_64-12.9.1.4-archive.zip' = 'd534d98b0b453a98914dbf3adf47d7e84b55037abf02f87466439e1dcef581ed'
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'cuda-part.zip'
+          foreach ($part in $components.Keys) {
+            curl.exe --retry 3 -fsSL "https://developer.download.nvidia.com/compute/cuda/redist/$part" -o $zip
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne $components[$part]) { throw "Invalid package $part" }
+            tar.exe -xf $zip -C $env:CUDA_PATH --strip-components 1
+            if ($LASTEXITCODE) { throw "Cannot unpack $part" }
+          }
+          Add-Content $env:GITHUB_PATH "$env:CUDA_PATH\bin"
+      - name: Build SM 89 and 120 and run the host test
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake -G Ninja -S engine/src/dsv41 -B build -DSTRATA_BUILD_TESTS=ON -DSTRATA_BUILD_ID=b85e9eafd -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CUDA_ARCHITECTURES=89-real;120-real" -DCUDAToolkit_ROOT=C:/runner-cuda -DCMAKE_CUDA_COMPILER=C:/runner-cuda/bin/nvcc.exe || exit /b 1
+          cmake --build build --parallel 2 --target ds4_q10_test strata-dsv41 || exit /b 1
+          build\ds4_q10_test.exe || exit /b 1
+      - name: Validate dependencies, notices and startup without a toolkit on PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path out/licenses -Force | Out-Null
+          Copy-Item build/strata-dsv41.exe, LICENSE, tools/packaging/dsv41/NOTICE-dsv41.txt out
+          foreach ($dll in 'cudart64_12.dll','cublas64_12.dll','cublasLt64_12.dll') {
+            Copy-Item "$env:CUDA_PATH\bin\$dll" out
+          }
+          $crt = Get-Item "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" | Sort-Object FullName | Select-Object -Last 1
+          if (!$crt) { throw 'No runtime found' }
+          Copy-Item "$($crt.FullName)\*.dll" out
+          foreach ($notice in 'microsoft-vc-runtime','nvidia-cuda-runtime','strata-static-components') {
+            Copy-Item "tools/packaging/notices/$notice.txt" out/licenses
+          }
+          python tools/packaging/binary_deps.py out
+          if ($LASTEXITCODE) { throw 'Missing DLL' }
+          python tools/packaging/lib_notices.py check out
+          if ($LASTEXITCODE) { throw 'Incomplete notices' }
+          Set-Location out
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $version = .\strata-dsv41.exe --version
+          Write-Host $version
+          if ($LASTEXITCODE -or $version -notmatch 'b85e9eafd') { throw 'Unexpected version' }
+          @'
+          Unofficial unsigned diagnostic executable for Strata issue 11810.
+          https://github.com/MarrasFederico/Strata/commit/b85e9eafd67fb1095cd891a3ac1b2b8f5f9506a6
+          Windows x64, CUDA 12.9.1, sm_89 and sm_120. No GPU execution on CI.
+          Extract separately. Do not overwrite your installed engine.
+          Set STRATA_DS4_PREFIX_DEBUG=1 in the test process environment.
+          Use one request slot. Share only redacted prefix-debug counts.
+          '@ | Set-Content README.txt -Encoding ascii
+          $files = @(Get-ChildItem -File -Recurse | Sort-Object FullName)
+          $files | ForEach-Object {
+            $name = [IO.Path]::GetRelativePath($PWD.Path, $_.FullName).Replace('\','/')
+            "$((Get-FileHash $_.FullName).Hash.ToLowerInvariant())  $name"
+          } | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dsv41-prefix-b85e9eafd-win64-cu129-sm89-sm120
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
