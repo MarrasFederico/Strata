@@ -4740,6 +4740,37 @@ static int run_serve_protocol(Engine& eng, uint32_t ctx, int eos_id, const std::
             }
         }
         const size_t ck_len = best_ck ? best_ck->toks.size() : 0;
+        static const bool prefix_debug = [] {
+            const char* e = getenv("NC_PREFIX_DEBUG");
+            return e && e[0] == '1' && e[1] == '\0';
+        }();
+        if (prefix_debug) {
+            const size_t live_lcp = metal_lcp(cached, ids, cached.size());
+            size_t parked_lcp = 0;
+            for (const auto& pp : parked)
+                parked_lcp = std::max(parked_lcp, metal_lcp(pp->toks, ids, pp->toks.size()));
+            const char* sel = "none";
+            size_t sel_reused = 0;
+            const MetalCkpt* sel_ck = nullptr;
+            if (live_match > 0 && live_match >= ck_len && live_match >= best_parked_len) {
+                sel = "live";
+                sel_reused = live_match;
+            } else if (best_ck && ck_len >= best_parked_len) {
+                sel = "active-ckpt";
+                sel_reused = ck_len;
+                sel_ck = best_ck;
+            } else if (best_parked && best_parked_len > 0) {
+                sel = best_parked_ck ? "parked-ckpt" : "parked";
+                sel_reused = best_parked_len;
+                sel_ck = best_parked_ck;
+            }
+            fprintf(stderr,
+                "[metal] prefix-debug: prefix_cache=%d conv_on=%d ids=%zu cached=%zu live_lcp=%zu parked_lcp=%zu "
+                "active_ckpt=%zu best_parked=%zu selected=%s reused=%zu ckpt_has_mtp=%s\n",
+                prefix_cache ? 1 : 0, conv_on ? 1 : 0, ids.size(), cached.size(),
+                live_lcp, parked_lcp, ck_len, best_parked_len,
+                sel, sel_reused, sel_ck ? (sel_ck->has_mtp ? "1" : "0") : "n/a");
+        }
         const bool greedy = sc.temperature <= 0.0;
         if (live_match > 0 && live_match >= ck_len && live_match >= best_parked_len) {
             reused = uint32_t(live_match);
