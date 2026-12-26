@@ -426,6 +426,18 @@ class RunConfig(unittest.TestCase):
         self.assertEqual(cfg["reasoning_effort"], "none")
         self.assertNotIn("reasoning_effort", derive_config(self.BASE, S.LaunchSettings(), bool_flags=frozenset()))
 
+    def test_answer_room_from_set_is_a_server_boolean(self):
+        for value in ("0", "off", "false", "1", "on", "true"):
+            with self.subTest(value=value):
+                enabled = value in ("1", "on", "true")
+                s = S.LaunchSettings(extra=S.settings_from_pairs([f"answer-room={value}", "idle-unload=90"]))
+                cfg = derive_config({**self.Q4_BASE, "answer_room": not enabled}, s, bool_flags=frozenset())
+                self.assertIs(cfg["answer_room"], enabled)
+                self.assertEqual(cfg["idle_unload_s"], 90)
+                self.assertNotIn("--answer-room", cfg["args"])
+        with self.assertRaisesRegex(LaunchError, "answer-room"):
+            derive_config(self.Q4_BASE, S.LaunchSettings(extra={"--answer-room": "maybe"}), bool_flags=frozenset())
+
     def test_idle_unload_from_a_flag_is_a_server_setting_not_an_engine_option(self):
         # The engine knows no --idle-unload: given one it stops with "unknown argument: --idle-unload" and restarts forever.
         # serve/server.py reads "idle_unload_s" from the run config, so --set and a preset's extra table write it there instead.

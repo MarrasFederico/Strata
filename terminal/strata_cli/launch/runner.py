@@ -854,18 +854,26 @@ EFFORT_KEYS = ("effort", "thinking", "ui_thinking_written", "reasoning_effort")
 #: Advanced-table options (--set, a preset's extra table) that the server reads from the run config, not from the
 #: engine's command line (serve/server.py). Written into the engine args they stop the engine: it knows no
 #: "--idle-unload" and exits with "unknown argument: --idle-unload", restart and exit again.
-SERVER_CONFIG_OPTIONS = {"--idle-unload": "idle_unload_s"}
+SERVER_CONFIG_OPTIONS = {"--idle-unload": "idle_unload_s", "--answer-room": "answer_room"}
 
 
 def take_server_options(a_changes: dict) -> dict:
     """The command-line choices that are server behavior, not engine options: taken out of the engine changes here,
     written as config keys after the carried values (what this command line says beats what an earlier start saved).
-    Values arrive as words; they become numbers, and one that cannot be is refused in plain words."""
-    out: dict[str, float | None] = {}
+    as_argv_changes has already turned on and off into True and None."""
+    out: dict[str, float | bool | None] = {}
     for flag, key in SERVER_CONFIG_OPTIONS.items():
         if flag not in a_changes:
             continue
         value = a_changes.pop(flag)
+        if key == "answer_room":
+            if value is None or value == "0":
+                out[key] = False                              # removing the key would turn answer room back on
+            elif value is True or value == "1":
+                out[key] = True
+            else:
+                raise LaunchError(f"answer-room={value} is not a switch.", "Use on or off, or 1 or 0.")
+            continue
         if value is None:
             out[key] = None                                   # "--idle-unload off": remove the key (the server never unloads)
             continue
