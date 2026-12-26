@@ -30,7 +30,7 @@ const ggufCfg = {
   exe: 'component:strata-engine',
   args: ['--native', 'Hy4.1-flash-IQ2_CH-00001-of-00002.gguf', '--pack', 'p', '--context', '131072', '--expert-vram', '14.5',
     '--vision-shard', 'mmproj-Hy4.1-flash-bf16.gguf', '--vision-mode', 'cpu',
-    '--draft', 'dfly2.1', '--draft-model', 'Hy4.1-flash-DFly2.1-Q8_0.gguf', '--draft-max', '5'],
+    '--draft', 'dfly2.1', '--draft-model', 'Hy4.1-flash-DFly2.1-Q8_0.gguf', '--draft-max', '5', '--draft-window', 'confidence'],
   env: { STRATA_HY4_FLASH_KV: 'q8_0' },
   parallel: 1,
 };
@@ -66,7 +66,7 @@ test('the picture reader of a GGUF build is --vision-shard with --vision-mode cp
   assert.deepEqual(withoutHy4Vision(strataCfg.args), ['--native', 'a.strata', '--engram', 'e.strata', '--max-context', '131072']);
   assert.deepEqual(withoutHy4Vision(ggufCfg.args), [
     '--native', 'Hy4.1-flash-IQ2_CH-00001-of-00002.gguf', '--pack', 'p', '--context', '131072', '--expert-vram', '14.5',
-    '--draft', 'dfly2.1', '--draft-model', 'Hy4.1-flash-DFly2.1-Q8_0.gguf', '--draft-max', '5',
+    '--draft', 'dfly2.1', '--draft-model', 'Hy4.1-flash-DFly2.1-Q8_0.gguf', '--draft-max', '5', '--draft-window', 'confidence',
   ]);
 });
 
@@ -75,6 +75,8 @@ test('drafting off takes DFly2.1 or built-in MTP out cleanly', () => {
     '--native', 'Hy4.1-flash-IQ2_CH-00001-of-00002.gguf', '--pack', 'p', '--context', '131072', '--expert-vram', '14.5',
     '--vision-shard', 'mmproj-Hy4.1-flash-bf16.gguf', '--vision-mode', 'cpu',
   ]);
+  assert.deepEqual(withoutHy4GgufDrafting(['--draft-window', 'fixed', '--context', '8192']), ['--context', '8192']);
+  assert.deepEqual(withoutHy4GgufDrafting(['--draft-window', '--session-reuse', '1']), ['--session-reuse', '1']);
   assert.deepEqual(withoutHy4GgufDrafting(['--native', 'm.gguf', '--mtp', '--draft-tokens', '3', '--context', '8192']), ['--native', 'm.gguf', '--context', '8192']);
   assert.deepEqual(withoutHy4GgufDrafting(['--native', 'm.gguf']), ['--native', 'm.gguf']);
 });
