@@ -136,6 +136,23 @@ class AdoptFeedModels(unittest.TestCase):
         self.assertEqual(sorted(cfg), ["args", "backend", "cwd", "exe", "lib_dirs", "log", "model_name", "port", "tokenizer"])
         self.assertEqual(self.profiles, [], "a built-in family never reads its GGUF for the profile")
 
+    def test_two_shard_ple_follows_the_tensor_when_the_custom_build_differs(self):
+        from tests.terminal.test_gsq_rco_adoption import write_gguf
+
+        t = Tree(self.root, "custom", [f"Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ3_S-{i:05d}-of-00002.gguf" for i in (1, 2)])
+        ple = "per_layer_token_embd.weight"
+        layer = "blk.0.attn_q.weight"
+        for family, first, second, expected in (("swift", layer, ple, 1), ("qwen", ple, layer, 0),
+                                                ("swift", ple, ple, 0), ("qwen", ple, ple, 1), ("swift", layer, ple + ".extra", 0)):
+            with self.subTest(family=family, first=first, second=second):
+                write_gguf(t.files[0], (first,))
+                write_gguf(t.files[1], (second,))
+                cfg, problems = t.plan(family, "IQ3_S", setup.FAMILIES[family])
+                self.assertEqual(problems, [])
+                args = cfg["args"]
+                self.assertEqual(args[args.index("--native") + 1], str(t.files[0]))
+                self.assertEqual(args[args.index("--ple-gguf") + 1], str(t.files[expected]))
+
     def test_swift_names_shard_1_as_ple_gguf_because_its_n_gram_table_is_there(self):
         t = Tree(self.root, "swift-iq3_xxs", ["Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
                                              "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"])
