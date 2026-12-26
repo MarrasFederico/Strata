@@ -7345,6 +7345,21 @@ class SilentEngine(unittest.TestCase):
         self.assertIn("#481", engine.death_note())
         self.assertNotIn("STOP", engine.proc.stdin.getvalue())    # nothing is listening: no STOP, no drain
 
+    def test_death_note_ignores_the_previous_start_in_an_appended_log(self):
+        # #7568: a retry appends to the same log. Its own error must win over the old watchdog.
+        engine = self.bare(0.3)
+        engine.proc.poll.return_value = 2
+        with tempfile.TemporaryDirectory() as d:
+            engine.log_path = os.path.join(d, "e.log")
+            with open(engine.log_path, "wb") as f:
+                f.write(b"strata serve: no progress for 60 s (issue #29)\n")
+                engine.log_start = f.tell()
+                f.write(b"ERR second start failed\n")
+            self.assertIn("ERR second start failed", engine.death_note())
+            with open(engine.log_path, "ab") as f:
+                f.write(b"strata serve: new hang (issue #29)\n")
+            self.assertIn("new hang", engine.death_note())
+
     def test_death_note_finds_the_watchdog_line_under_a_long_trace(self):
         # #1705: STRATA_VERIFY_TRACE dumps (~30 KB) after the watchdog's line must not hide it
         import tempfile

@@ -1441,7 +1441,7 @@ class StrataEngine:
         try:
             with open(self.log_path, "rb") as f:
                 f.seek(0, 2)
-                f.seek(max(0, f.tell() - 262144))
+                f.seek(max(getattr(self, "log_start", 0) or 0, f.tell() - 262144))
                 wide = f.read().decode("utf-8", "replace")
             tail = wide[-4096:]
         except (OSError, TypeError):
