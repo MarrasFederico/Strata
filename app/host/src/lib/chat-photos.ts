@@ -4,9 +4,78 @@ const queues=new Map<string,ChatPhoto[]>(),listeners=new Set<()=>void>(),empty:C
 const key=(id?:string|null)=>id??'new';
 function database(){return new Promise<IDBDatabase>((resolve,reject)=>{const request=indexedDB.open('strata-photos',1);request.onupgradeneeded=()=>request.result.createObjectStore('photos');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(new Error('Could not store this picture. Check browser storage.'));});}
 export function useChatPhotos(id?:string|null){return useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn);},()=>queues.get(key(id))??empty);}
-/** A big picture (a screenshot of a large screen) is made smaller so it can be sent: at most 2048 pixels on the long side, as a JPEG, under 2 MB. */
-export async function shrinkPicture(file:File,limit=2*1024*1024):Promise<File>{if(file.size<=limit)return file;if(typeof createImageBitmap!=='function'||typeof document==='undefined')throw new Error('Choose a picture smaller than 2 MB.');const bitmap=await createImageBitmap(file);let side=Math.min(1,2048/Math.max(bitmap.width,bitmap.height));for(let round=0;round<5;round++){const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*side));canvas.height=Math.max(1,Math.round(bitmap.height*side));const context=canvas.getContext('2d');if(!context)break;context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',round<2?0.9:0.75));if(blob&&blob.size<=limit){bitmap.close?.();return new File([blob],file.name.replace(/[.][a-z0-9]+$/i,'')+'.jpg',{type:'image/jpeg'});}side*=0.75;}bitmap.close?.();throw new Error('Choose a picture smaller than 2 MB.');}
-export async function attachChatPhoto(file:File,id?:string|null){if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Attach a PNG, JPEG or WebP picture. Other images can be opened in preview.');file=await shrinkPicture(file);const current=queues.get(key(id))??[];if(current.length>=3)throw new Error('Attach up to three pictures per message.');const photo={id:crypto.randomUUID(),name:file.name};const db=await database();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(file,photo.id);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(new Error('This picture could not be saved.'));});db.close();queues.set(key(id),[...current,photo]);listeners.forEach(fn=>fn());return photo;}
+// Native drops can arrive as octet-stream, and a browser can leave File.type empty.
+export function isJxl(file: File) {
+    return file.type === 'image/jxl' || ((!file.type || file.type === 'application/octet-stream') && /\.jxl$/i.test(file.name));
+}
+
+const unsupported = 'Attach a PNG, JPEG or WebP picture. Other images can be opened in preview.';
+const tooLarge = 'Choose a picture smaller than 2 MB.';
+
+/** Only PNG, JPEG and WebP may enter the upload queue. Even a small JPEG XL needs conversion. */
+export async function shrinkPicture(file: File, limit = 2 * 1024 * 1024): Promise<File> {
+    const jxl = isJxl(file);
+    if (!jxl && file.size <= limit) return file;
+    if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') throw new Error(jxl ? unsupported : tooLarge);
+    if (jxl) {
+        // A renamed image of another format may also decode. Accept only the codestream or container signature.
+        const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+        const raw = header[0] === 0xff && header[1] === 0x0a;
+        if (!raw && ![0, 0, 0, 12, 74, 88, 76, 32, 13, 10, 135, 10].every((b, i) => header[i] === b)) throw new Error(unsupported);
+    }
+    let bitmap: ImageBitmap;
+    try {
+        bitmap = await createImageBitmap(file);
+    } catch (error) {
+        if (jxl) throw new Error(unsupported);
+        throw error;
+    }
+    try {
+        const name = file.name.replace(/[.][a-z0-9]+$/i, '');
+        let side = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+        for (let round = 0; round < 5; round++) {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(bitmap.width * side));
+            canvas.height = Math.max(1, Math.round(bitmap.height * side));
+            const context = canvas.getContext('2d');
+            if (!context) break;
+            // Keep transparency and avoid a lossy encode when a PNG fits.
+            if (jxl && round === 0) {
+                context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+                if (png && png.size <= limit) return new File([png], name + '.png', {type: 'image/png'});
+            }
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', round < 2 ? 0.9 : 0.75));
+            if (blob && blob.size <= limit) return new File([blob], name + '.jpg', {type: 'image/jpeg'});
+            side *= 0.75;
+        }
+    } finally {
+        bitmap.close?.();
+    }
+    throw new Error(tooLarge);
+}
+
+export async function attachChatPhoto(file: File, id?: string | null) {
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type) && !isJxl(file)) throw new Error(unsupported);
+    file = await shrinkPicture(file);
+    const current = queues.get(key(id)) ?? [];
+    if (current.length >= 3) throw new Error('Attach up to three pictures per message.');
+    const photo = {id: crypto.randomUUID(), name: file.name};
+    const db = await database();
+    await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('photos', 'readwrite');
+        tx.objectStore('photos').put(file, photo.id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(new Error('This picture could not be saved.'));
+    });
+    db.close();
+    queues.set(key(id), [...current, photo]);
+    listeners.forEach(fn => fn());
+    return photo;
+}
 export async function deleteStoredChatPhotos(ids:Iterable<string>):Promise<void>{if(typeof indexedDB==='undefined')return;const list=[...ids].filter(Boolean);if(!list.length)return;try{const db=await database();await new Promise<void>(resolve=>{const tx=db.transaction('photos','readwrite');const store=tx.objectStore('photos');for(const photoId of list)store.delete(photoId);tx.oncomplete=()=>resolve();tx.onerror=()=>resolve();});db.close();}catch{/* best effort cleanup */}}
 export function removeChatPhoto(photo:string,id?:string|null){queues.set(key(id),(queues.get(key(id))??[]).filter(i=>i.id!==photo));listeners.forEach(fn=>fn());void deleteStoredChatPhotos([photo]);}
 export function dropChatPhotoQueue(id:string){const dropped=queues.get(key(id))??[];if(dropped.length){queues.delete(key(id));listeners.forEach(fn=>fn());void deleteStoredChatPhotos(dropped.map(p=>p.id));}}

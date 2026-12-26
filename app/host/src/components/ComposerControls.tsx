@@ -9,7 +9,7 @@ import { MOD } from '../lib/commands';
 import { pushToast, setChatDefaults, setChatPreferences, useStore } from '../lib/store';
 import { artifactFromUrl, type PreviewArtifact } from '../lib/artifacts';
 import type { ChatMode, Session } from '../lib/types';
-import { attachChatPhoto } from '../lib/chat-photos';
+import { attachChatPhoto, isJxl } from '../lib/chat-photos';
 import { uploadChatFile, FILE_ACCEPT } from '../lib/chat-attach-file';
 import { useNative } from '../lib/native';
 import { QWEN4_EFFORT_MENU, QWEN4_DEFAULT_EFFORT_MENU, isQwen4Model } from '../lib/qwen4';
@@ -39,7 +39,7 @@ const qwen4Efforts = QWEN4_EFFORT_MENU;
 const THINKING_BUDGETS: [number, string][] = [[0, 'No limit'], [2048, '2K'], [8192, '8K'], [32768, '32K']];
 const textTypes = /\.(txt|md|markdown|csv|tsx?|jsx?|py|json|css|rs|go|sh|html?|ya?ml|toml|xml|log)$/i;
 const photoTypes = /\.(png|jpe?g|webp|gif|svg|bmp)$/i;
-const isPhoto = (file: File) => file.type.startsWith('image/') || photoTypes.test(file.name);
+const isPhoto = (file: File) => file.type.startsWith('image/') || photoTypes.test(file.name) || isJxl(file);
 const photoErrors = new Set([
     'Attach a PNG, JPEG or WebP picture. Other images can be opened in preview.',
     'Attach up to three pictures per message.',
