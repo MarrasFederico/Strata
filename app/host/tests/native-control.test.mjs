@@ -207,3 +207,21 @@ test('configured serving.apiKey and existing cfg.api_key are preserved across na
   assert.match(inst.key, /^[0-9a-f]{64}$/);
  } finally { await fRand.cleanup(); }
 });
+
+test('Qwen4 setup does not pin the Models page’s shared KV field when the page offers no KV choice',async()=>{
+ const f=nativeFixture();
+ try{
+  await f.control.refresh(true);
+  for(const [model,kv] of [['GSQ-RCO-IQ3_XXS','int8'],['Compact','fp16']]){
+   const args={family:'qwen4-35b-a3b',model,context:262144,kv,mtp:'on'};
+   await f.control.plan(args);
+   const request=f.rpcCalls.filter(c=>c.name==='strata_install').at(-1).arguments;
+   assert.equal(Object.hasOwn(request,'kv'),false,model);
+   assert.equal(request.context,262144);
+   assert.equal(request.mtp,'on');
+   assert.equal(args.kv,kv);
+  }
+  await f.control.plan({family:'qwen',model:'IQ3_S',context:131072,kv:'k8v4'});
+  assert.equal(f.rpcCalls.filter(c=>c.name==='strata_install').at(-1).arguments.kv,'k8v4');
+ }finally{await f.cleanup();}
+});
