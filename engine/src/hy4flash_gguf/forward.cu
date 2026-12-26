@@ -3512,24 +3512,43 @@ bool prefill_phase_transition(DenseResidency* res,const Geometry& g,const Forwar
 
         if(wk.borrow_phase!=phase || (phase && nt>wk.borrow_tokens)) {
             const auto began=std::chrono::steady_clock::now();
+            const char* verify = std::getenv("STRATA_HY4_FLASH_PREFILL_VERIFY_RESTORE");
+            const bool verify_restore = verify && std::atoi(verify) != 0;
+            bool reported = false;
+            // Observe the calling thread only, without clearing its error or adding synchronization.
+            const auto peek = [&](const char* stage) {
+                if (!verify_restore || reported) return;
+                const cudaError_t e = cudaPeekAtLastError();
+                if (e == cudaSuccess) return;
+                reported = true;
+                std::fprintf(stderr, "HY4_FLASH_PREFILL_CUDA_ERR phase=%s stage=%s code=%d msg=%s\n",
+                             phase ? "prefill" : "decode", stage, (int) e, cudaGetErrorString(e));
+            };
+            peek("entry");
             if(!wk.slices.drain_window()){err="prefill borrow: verify window drain failed";return false;}
             wk.slices.stop_window();
             if(!wk.slices.drain_async()){err="prefill borrow: async drain failed";return false;}
             wk.slices.stop_async();wk.slices.prefill_ring_close();
+            peek("drain");
             if(strata::hy4_flash::own::device_sync()!=cudaSuccess){err="prefill borrow: GPU consumers failed";return false;}
+            peek("sync");
             const auto graph_start=std::chrono::steady_clock::now();
             wk.invalidate_token_graph();for(auto& graph:wk.attn_graph)if(graph){cudaGraphExecDestroy(graph);graph=nullptr;}
             wk.invalidate_window_graphs();
             wk.invalidate_verify_graphs();
+            peek("graphs");
             const auto graph_end=std::chrono::steady_clock::now();
             wk.spec_warm_nt=0;
             wk.async_primed=false;
             // The KV/indexer contents and conversation history are deliberately not scratch.
             sc_pool.clear();res->kv_pos_filled=false;
+            peek("scratch");
             prefill_moe_release();mat_ctx_release();
+            peek("contexts");
             for(auto& b:wk.async_engram_rows)b.reset();for(auto& b:wk.async_engram_valid)b.reset();
             std::fill(wk.async_engram_rows_cap.begin(),wk.async_engram_rows_cap.end(),0);
             std::fill(wk.async_engram_valid_cap.begin(),wk.async_engram_valid_cap.end(),0);
+            peek("engram");
             const auto old_slot_of=wk.slices.slot_of;
             const auto old_pool_of=wk.slices.pool_of;
             std::vector<ExpertSlices::TierPool> old_pools(wk.slices.pools,wk.slices.pools+wk.slices.n_pools);
@@ -3576,7 +3595,9 @@ bool prefill_phase_transition(DenseResidency* res,const Geometry& g,const Forwar
             Buf arena=std::move(wk.slices.tier);
             wk.borrow_failed=true; // a failed refill must never submit logits on the next call
             wk.slices.~ExpertSlices();new (&wk.slices) ExpertSlices();
+            peek("reset_tier");
             wk.slices.open_tier(phase?reserve-need:opt.expert_vram_bytes,n_blocks,experts,g.top_k,sizes,reserve,std::move(arena));
+            peek("open_tier");
             if(!phase && !wk.decode_pools.empty()){
                 if(wk.slices.n_pools!=(int)wk.decode_pools.size()){err="prefill borrow: decode pool count changed";return false;}
                 for(int pi=0;pi<wk.slices.n_pools;++pi)if(wk.slices.pools[pi].n!=wk.decode_pools[pi].n){
@@ -3627,6 +3648,7 @@ bool prefill_phase_transition(DenseResidency* res,const Geometry& g,const Forwar
             }
             const char* names[]={"ffn_gate_exps.weight","ffn_up_exps.weight","ffn_down_exps.weight"};
             const auto refill_start=std::chrono::steady_clock::now();
+            peek("relayout");
             if(!es.pools_full){
                 if(!es.ensure_copy()){err="prefill borrow: copy stream failed";return false;}
 
@@ -3679,6 +3701,7 @@ bool prefill_phase_transition(DenseResidency* res,const Geometry& g,const Forwar
                 if(cudaStreamSynchronize(es.copy)!=cudaSuccess){err="prefill borrow: restore DMA failed";return false;}
             }
             const auto refill_end=std::chrono::steady_clock::now();
+            peek("refill");
 
             if(!phase && !wk.decode_pools.empty()){
                 // Restoring weights alone is insufficient: resetting these cursors changes the next
@@ -3698,8 +3721,7 @@ bool prefill_phase_transition(DenseResidency* res,const Geometry& g,const Forwar
                 }
             }
 
-            const char* verify=std::getenv("STRATA_HY4_FLASH_PREFILL_VERIFY_RESTORE");
-            if(verify && std::atoi(verify)!=0){
+            if (verify_restore) {
                 std::size_t checked=0;int keys=0;std::vector<unsigned char> image;
                 for(std::size_t key=0;key<es.slot_of.size();++key){
                     const int slot=es.slot_of[key],il=(int)key/experts,e=(int)key%experts;
@@ -3730,7 +3752,11 @@ bool prefill_phase_transition(DenseResidency* res,const Geometry& g,const Forwar
                 wk.borrowed_layer=nullptr;wk.borrowed_layer_bytes=0;
             }
             wk.borrow_phase=phase;wk.borrow_tokens=phase?nt:0;wk.borrow_failed=false;
+            peek("restore");
             if (opt.on_expert_tier) opt.on_expert_tier(es.n_slots, es.tier_bytes());
+            peek("report_tier");
+            if (verify_restore && !reported)
+                std::fprintf(stderr, "HY4_FLASH_PREFILL_CUDA_CLEAR phase=%s\n", phase ? "prefill" : "decode");
             std::fprintf(stderr,"HY4_FLASH_PREFILL_LOAN phase=%s tokens=%d arena=%zu expert_bytes=%zu scratch=%zu kept=%d moved_bytes=%zu restored=%d restore_bytes=%zu graph_destroy_ms=%.3f relayout_ms=%.3f refill_ms=%.3f transition_ms=%.3f\n",
                 phase?"prefill":"decode",nt,es.tier_capacity,es.tier_bytes(),need,kept,moved,count,restored,
                 std::chrono::duration<double,std::milli>(graph_end-graph_start).count(),
