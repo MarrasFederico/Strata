@@ -110,7 +110,51 @@ class SetupDownloadWaits(unittest.TestCase):
         self.assertNotIn("Waiting for", out)
 
 
+class DeepSeekCompanions(unittest.TestCase):
+    def test_each_companion_has_its_own_pace_after_the_main_download(self):
+        from strata_cli.launch.runner import CompanionProgress
+        from strata_control import dsv41_family as family
+
+        now = [0.0]
+        bar = CompanionProgress(clock=lambda: now[0])
+        name = family.ENGRAM_IQ4_FILE
+        self.assertEqual(bar.update(f"  {name}:  20.00 / 110.60 GB (18%)"), (f"Downloading {name}", 18))
+        now[0] += 10
+        text, pct = bar.update(f"  {name}:  20.50 / 110.60 GB (18%)")
+        self.assertIn("50.0 MB/s, ETA 30 min", text)
+        self.assertEqual(pct, 18)
+        self.assertNotIn("ETA", bar.update(f"  {name}:  110.60 / 110.60 GB (100%)")[0])
+        self.assertIsNone(bar.update(f"  [ok] {name} downloaded"))
+        self.assertIsNone(bar.update(f"  checking {name}:  12.00 / 110.60 GB (10%)"))
+        self.assertIsNone(bar.update("  MTP draft layer:  1.65 / 5.21 GB (31%)"))
+        for name in (family.DSPARK_FILE, family.MMPROJ_FILE):
+            now[0] += 10
+            self.assertEqual(bar.update(f"  {name}:  0.11 / 1.10 GB (10%)"), (f"Downloading {name}", 10))
+
+
 class LaunchShowsTheWait(FlowBase):
+    def test_engram_has_its_own_progress_after_a_complete_model(self):
+        from strata_control import dsv41_family as family
+
+        r = self.runner(family=family.FAMILY, model="GSQ-RCO-IQ2_XXS", vision="off", context=131072)
+        seen = []
+        r.emit_cb = seen.append
+        proc = mock.Mock()
+        proc.wait.return_value = 1
+        name = family.ENGRAM_IQ4_FILE
+        proc.stdout = iter(["=== Step 5: downloading DeepSeek ===", "  model.gguf:  30.00 / 30.00 GB (100%)",
+                            "=== Step 6: preparing Engram, DSpark-3, and Vision companions ===",
+                            f"  {name}:  11.06 / 110.60 GB (10%)", f"  {name}:  22.12 / 110.60 GB (20%)",
+                            *[f"  {name}:  99.54 / 110.60 GB (90%)"] * 1500, "  [ok] engram: ready",
+                            f"  {family.DSPARK_FILE}:  0.11 / 1.10 GB (10%)",
+                            "=== Step 7: writing the start script ===", "  [X] stopped after the download"])
+        with mock.patch.object(Runner, "_spawn", return_value=proc), mock.patch.object(Runner, "adopt_prepared_files", return_value=None):
+            with self.assertRaises(LaunchError):
+                r.ensure_model()
+        self.assertEqual([ev.pct for ev in seen if name in ev.text], [10, 20] + [90] * 1500)
+        self.assertEqual([ev.pct for ev in seen if family.DSPARK_FILE in ev.text], [10])
+        self.assertNotIn(name, seen[-1].text)
+
     def run_lines(self, steps, heartbeat=0.3):
         r = self.runner(family="qwen", model="Q2_0", vision="off", context=32768)
         r.HEARTBEAT_S = heartbeat

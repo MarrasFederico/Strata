@@ -1490,6 +1490,33 @@ def _elapsed(seconds: float) -> str:
     return f"{seconds} s" if seconds < 90 else f"{seconds // 60} min"
 
 
+class CompanionProgress:
+    """DeepSeek's step 6 fetches files outside the model total. Each has its own bar and rate."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.name = ""
+        self.pace = DownloadPace(clock)
+
+    def update(self, line: str) -> tuple[str, int] | None:
+        from strata_control import dsv41_family as family, progress_words
+
+        match = progress_words.PROGRESS_RE.match(line)
+        if not match or match[1] not in (family.ENGRAM_IQ4_FILE, family.DSPARK_FILE, family.MMPROJ_FILE):
+            return None
+        name, done, total, pct = match[1], float(match[2]), float(match[3]), int(match[4])
+        if name != self.name:
+            self.name = name
+            self.pace = DownloadPace(self.clock)
+        self.pace.add(done)
+        speed = self.pace.mb_per_s()
+        text = f"Downloading {name}"
+        if pct < 100 and speed is not None and speed >= 0.05 and total > done:
+            seconds = max(1, round((total - done) * 1000 / speed))
+            text += f": {speed:.1f} MB/s, ETA {_elapsed(seconds)}"
+        return text, pct
+
+
 class Runner:
     def __init__(self, s: S.LaunchSettings, *, catalog: Catalog | None = None, emit: Callable[[Event], None] | None = None,
                  cancel: threading.Event | None = None, feed: str | None = None, python: str | None = None,
@@ -2549,6 +2576,8 @@ class Runner:
         already: bool | None = None                          # all the model's files were on disk before this run wrote anything
         job = self.progress_job()
         pace, last_dl = DownloadPace(), None                 # T12: the last pieces of a big download crawl; say so
+        from strata_control import dsv41_family
+        companions = CompanionProgress() if s.family == dsv41_family.FAMILY else None
         steady = SteadyBar()
         reader_order = PictureOrder()
         step_seen, step_since, quiet_since, said = None, time.monotonic(), time.monotonic(), None
@@ -2569,11 +2598,24 @@ class Runner:
                 continue
             lines.append(line)
             lines[:] = lines[-1500:]
+            # combined_progress drops step 6 figures after the main download. Read just the current line, so a
+            # completed companion cannot hide the next message and a long transfer can outlive the 1500-line log.
+            if companions and (step_seen or "").startswith("6/"):
+                transfer = companions.update(line)
+                if transfer:
+                    text, pct = transfer
+                    said = (f"Downloading {companions.name}", "companion")
+                    self.emit("model", text, pct, step=step_seen)
+                    continue
             prog = cat.mcp.install_progress(lines)
             prog = cat.mcp.combined_progress(prog, job)
             dl, phase, label = prog.get("download"), prog.get("phase"), prog.get("label")
+            if companions and (step_seen or "").startswith("6/") and not prog.get("step"):
+                prog["step"] = step_seen                 # the heading scrolled out before the next companion
             if prog.get("step") != step_seen:
                 step_seen, step_since = prog.get("step"), time.monotonic()
+            if companions and (step_seen or "").startswith("6/") and phase == "verify":
+                label = "Preparing the DeepSeek companion files"
             said = (label, phase) if label else None
             if reader_order.stale(phase, dl):
                 continue                                     # the reader was downloaded and its check was shown: the same figure again as "Downloading the picture reader" is not news
