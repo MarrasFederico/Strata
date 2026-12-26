@@ -1,6 +1,7 @@
 """Server regression tests for hy4-flash chat, tool calls and picture inputs."""
 from __future__ import annotations
 
+import base64
 import io
 import json
 import struct
@@ -395,6 +396,43 @@ def png(size, color):
     image = io.BytesIO()
     Image.new("RGB", size, color).save(image, "PNG")
     return image.getvalue()
+
+
+def test_hy4_flash_vision_shard_prepares_dsi1_bundle(service, tmp_path):
+    reader = Hy4FlashPictures(tmp_path)
+    service.hy4 = True
+    service.engine.info = {}
+    service.engine.spawn = ("strata-hy4", ["--vision-shard", "shard.gguf"])
+    service.vision = reader
+    src = "data:image/png;base64," + base64.b64encode(png((64, 64), "red")).decode()
+    messages = [{"role": "user", "content": [{"type": "image", "source": src}]}]
+    try:
+        with mock.patch.object(service, "_encode_prompt", return_value=([1, 120120, 2], False)):
+            ids = service.prepare(messages, None, {}, 32)[0]
+        assert service.has_vision()
+        assert ids.count(120120) == 6
+        assert service.embeddings.path is not None
+        assert Path(service.embeddings.path).read_bytes()[:4] == b"DSI1"
+    finally:
+        service.drop_embeddings()
+
+
+def test_hy4_flash_vision_shard_rejects_missing_flag(service, tmp_path):
+    reader = Hy4FlashPictures(tmp_path)
+    service.hy4 = True
+    service.engine.info = {}
+    service.engine.spawn = ("strata-hy4", ["--model", "model.gguf"])
+    service.vision = reader
+    src = "data:image/png;base64," + base64.b64encode(png((64, 64), "red")).decode()
+    messages = [{"role": "user", "content": [{"type": "image", "source": src}]}]
+    try:
+        assert not service.has_vision()
+        with mock.patch.object(service, "_encode_prompt", return_value=([1, 120120, 2], False)):
+            with pytest.raises(ValueError, match="this Hy4-Flash engine does not read images"):
+                service.prepare(messages, None, {}, 32)
+        assert service.embeddings.path is None
+    finally:
+        service.drop_embeddings()
 
 
 def test_hy4_flash_bundle_matches_token_spans_and_rgb(tmp_path):
