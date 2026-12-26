@@ -237,11 +237,18 @@ class ServerRetry(unittest.TestCase):
         )
         attempts = [(text, diag, called, stream, {"strata_tool_diagnostics": True})
                     for stream in (False, True) for text, diag, called in cases]
+        attempts += [(text, diag, called, True,
+                      {"strata_tool_diagnostics": True, "stream_options": {"include_usage": True}})
+                     for text, diag, called in cases]
         attempts += [(pwsh_text, True, False, stream, extra)
                      for stream in (False, True)
                      for extra in ({}, {"strata_tool_diagnostics": False},
                                    {"strata_tool_diagnostics": "true"},
                                    {"strata_tool_diagnostics": 1})]
+        attempts += [(pwsh_text, True, False, True, extra)
+                     for extra in ({"stream_options": {"include_usage": True}},
+                                   {"strata_tool_diagnostics": True,
+                                    "stream_options": {"include_usage": False}})]
         self.start([text for text, *_ in attempts])
         self.svc.family = "muse"
         self.svc.muse = True
@@ -254,6 +261,13 @@ class ServerRetry(unittest.TestCase):
                 chunks = [json.loads(line[6:]) for line in resp.splitlines()
                           if line.startswith("data: ") and line[6:] != "[DONE]"]
                 self.assertTrue(chunks)
+                if (extra.get("stream_options") or {}).get("include_usage"):
+                    usage_chunk = chunks.pop()
+                    self.assertEqual(usage_chunk["choices"], [])
+                    self.assertIsNotNone(usage_chunk.get("usage"))
+                    self.assertNotIn("strata_tool_diagnostic", usage_chunk)
+                    self.assertTrue(chunks)
+                    self.assertNotIn("usage", chunks[-1])
                 for chunk in chunks[:-1]:
                     self.assertNotIn("strata_tool_diagnostic", chunk)
                 top = chunks[-1]

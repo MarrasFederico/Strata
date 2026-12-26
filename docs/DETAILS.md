@@ -641,8 +641,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
   `/metrics/prometheus` counts the blocks in `strata:tool_calls_unread_total`. A block that is malformed (not an undeclared name) is counted
   there and in the window, but has no name to list.
 - **Muse Glimmer text in a declared tool channel.** Send `"strata_tool_diagnostics": true` to `/v1/chat/completions`.
-  If a declared tool channel emits text and the turn ends normally without a parsed call, the top-level reply or final
-  streamed chunk carries `"strata_tool_diagnostic": "tool_channel_text_without_call"`. The server also logs a warning.
+  If a declared tool channel emits text and the turn ends normally without a parsed call, the top-level reply or
+  streamed finish chunk (before any trailing usage-only chunk from `stream_options.include_usage`) carries
+  `"strata_tool_diagnostic": "tool_channel_text_without_call"`. The server also logs a warning.
   The signal contains no tool name or arguments. The content stays text and `finish_reason` stays `stop`. The signal
   does not trigger a retry or turn text into a call. It is absent on cancellation, a stop string, a token limit or an
   existing rejected-call or unread-markup diagnostic.
