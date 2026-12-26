@@ -4,7 +4,6 @@ name: DSV41 prefix diagnostics for Windows
 on:
   push:
     branches: [ci/dsv41-prefix-11810]
-    paths: [.github/workflows/prefix-11810.yml]
 permissions:
   contents: read
 jobs:
