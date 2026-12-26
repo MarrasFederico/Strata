@@ -4,6 +4,12 @@
 #include <cstdio>
 
 int main() {
+    using strata::hy4_flash::cpu_expert_workers;
+    if (cpu_expert_workers(nullptr, 8) != 8 || cpu_expert_workers("0", 12) != 12) return 13;
+    if (cpu_expert_workers("5", 12) != 5) return 14;
+    if (cpu_expert_workers("", 12) > 0 || cpu_expert_workers("-1", 12) > 0 ||
+        cpu_expert_workers("bad", 12) > 0) return 15;
+
     using strata::hy4_flash::CpuSplitFit;
     strata::hy4_flash::PcieModel model;
     CpuSplitFit fit;

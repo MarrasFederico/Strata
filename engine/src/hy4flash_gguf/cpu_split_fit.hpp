@@ -6,9 +6,15 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 namespace strata::hy4_flash {
+
+// The launcher writes "0" for automatic sizing. Keep the existing parser for explicit counts.
+inline int cpu_expert_workers(const char* value, int auto_workers) {
+    return !value || std::strcmp(value, "0") == 0 ? auto_workers : std::atoi(value);
+}
 
 // A fit calibrated mostly at zero or one CPU expert cannot distinguish fixed
 // overhead from marginal cost. Occasionally measure a wider batch on a layer

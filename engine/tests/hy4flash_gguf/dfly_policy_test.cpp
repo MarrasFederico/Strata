@@ -20,6 +20,11 @@ void check(bool ok, const char* what) {
 int main() {
     using namespace strata::hy4_flash;
 
+    check(is_dfly_draft_kind("dfly"), "dfly accepted");
+    check(is_dfly_draft_kind("dfly2.1"), "dfly2.1 accepted");
+    check(!is_dfly_draft_kind(nullptr), "no drafter requested");
+    check(!is_dfly_draft_kind("dfly2.10"), "unknown version refused");
+
     // --draft-window's names.
     {
         DflyWindow w = DflyWindow::fixed;

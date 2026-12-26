@@ -1,11 +1,17 @@
 #pragma once
 // Choose how many proposed DFly tokens the target verifies in the current round.
 #include <array>
+#include <cstring>
 #include <string>
 
 namespace strata::hy4_flash {
 
 constexpr int kDflyPolicySlots = 8;   ///< the drafter's block size; the loop's own ceiling is lower today
+
+// Both spellings use the same drafter. Its model file selects the schema.
+inline bool is_dfly_draft_kind(const char* kind) {
+    return kind && (std::strcmp(kind, "dfly") == 0 || std::strcmp(kind, "dfly2.1") == 0);
+}
 
 /// `--draft-window`: how many of the drafted rows a round verifies.
 ///  - fixed: all of them, every round (the default, and the path before this switch existed);
