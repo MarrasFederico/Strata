@@ -443,6 +443,7 @@ class MuseDialect:
         self.state = "lead"          # lead | reasoning | content | tool | end
         self.buf = ""
         self.recipient = ""
+        self.tool_channel_text = False     # per reply, across channel boundaries; keep no argument text for the diagnostic
         self._in_fence = False
         self._in_inline_ticks = 0
         self._in_quote = ""
@@ -465,6 +466,8 @@ class MuseDialect:
     def _emit_content(self, out: list, text: str, kind: str = "content") -> None:
         if not text:
             return
+        if self.state == "tool" and not self.tool_channel_text and self.recipient in self.types and text.strip():
+            self.tool_channel_text = True
         out.append((kind, text))
         self._prev_char = text[-1]
         self._at_line_start = (text[-1] == "\n")

@@ -8788,6 +8788,10 @@ class Service:
                 # hears that the call was cut (chars 0: it is not in the text); the server's own retry (finish "stop", no call started)
                 # never ran for it, and a cut by max tokens would only meet the same cap again.
                 done["unread_tool_markup"] = {"reason": "cut_off", "chars": 0}
+            if (getattr(parser, "tool_channel_text", False) and not hold.calls and not rejected and "unread_tool_markup" not in done
+                    and finish == "stop" and "stop_sequence" not in done and not cancel.is_set()):
+                print("[strata] Muse Glimmer wrote to a declared tool channel but no call was parsed. "
+                      "Check the ATEM tags. The reply was returned as text.", flush=True)
         yield "done", done
 
 

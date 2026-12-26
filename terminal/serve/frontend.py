@@ -4498,6 +4498,10 @@ class MuseOutputParser(JsonOutputParser):
         return _declares(declared_type(props.get(key)), "string")
 
     @property
+    def tool_channel_text(self) -> bool:
+        return self._dialect.tool_channel_text
+
+    @property
     def reasoning_now(self) -> bool:
         """The model is inside its `to=self` channel (the base parser's own state stays "content": the reasoning is a channel here)."""
         return self._dialect.in_reasoning

@@ -223,6 +223,30 @@ class ServerRetry(unittest.TestCase):
                     return float(line.split()[1])
         return None
 
+    def test_muse_tool_channel_text_is_diagnosed_without_running_it(self):
+        from serve.frontend import MuseOutputParser
+
+        body = '{"command":"example argument"}'
+        atem = '<atem:invoke name="pwsh"><atem:parameter name="command">example argument</atem:parameter></atem:invoke>'
+        self.start([" to=pwsh<|message|>" + body, " to=user<|message|>" + body, " to=other<|message|>" + body,
+                    " to=pwsh<|message|>" + atem])
+        self.svc.family = "muse"
+        self.svc.muse = True
+        self.svc.parser_cls = MuseOutputParser
+        for diagnostic, called in ((True, False), (False, False), (False, False), (False, True)):
+            with mock.patch("serve.server.print", create=True) as log:
+                choice = self.chat()["choices"][0]
+            self.assertEqual(choice["finish_reason"], "tool_calls" if called else "stop")
+            if called:
+                self.assertEqual(choice["message"]["tool_calls"][0]["function"]["name"], "pwsh")
+            else:
+                self.assertEqual(choice["message"]["content"], body)
+                self.assertFalse(choice["message"].get("tool_calls"))
+            notes = [str(c) for c in log.call_args_list if "declared tool channel" in str(c)]
+            self.assertEqual(len(notes), int(diagnostic))
+            self.assertNotIn("example argument", str(notes))
+        self.assertEqual(len(self.engine.prompts), 4)
+
     def test_an_undeclared_name_is_written_again_as_a_declared_call(self):
         good = call("pwsh", command="Get-ChildItem .\\logs")
         self.start(["</think>\n\nChecking.\n" + call("exec", command="Get-ChildItem .\\logs"), good])
