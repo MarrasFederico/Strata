@@ -4018,7 +4018,7 @@ class Tools:
         for flag, v in (("--kv", kv), ("--gpu", gpu), ("--gpus", gpus), ("--low-ram", low_ram), ("--port", port),
                         ("--data-dir", str(target) if data_dir else None),
                         ("--models-dir", str(qwen4_base) if qwen4_base else None)):
-            if own and flag in ("--kv", "--low-ram") and not ((md.get("gguf") or md.get("glimmer")) and flag == "--kv"):      # Flash-Next settings: Qwen3.6's engine path does not use them (setup would warn)
+            if own and flag in ("--kv", "--low-ram") and not ((md.get("gguf") or md.get("glimmer") or md.get("qwen4")) and flag == "--kv"):      # Flash-Next settings: Qwen3.6's engine path does not use them (setup would warn)
                 continue
             if v is not None:
                 args += [flag, str(v)]

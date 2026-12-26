@@ -874,6 +874,22 @@ class Helpers(unittest.TestCase):
             for word in words:
                 M.check_schema(schema, {"kv": word})          # raises ToolError for a word the schema refuses
 
+    def test_qwen4_install_plan_forwards_only_a_requested_kv_format(self):
+        from strata_control import qwen4_family
+        with tempfile.TemporaryDirectory() as d:
+            s = M.Strata(Path(d), HERE.parent)
+            s.hardware = lambda fresh=False: {"ram_gb": 32.0, "gpus": [{"index": 0, "name": "x", "vram_gb": 16.0, "usable": True, "vendor": "nvidia"}]}
+            s.disk_free = lambda p: 1000.0
+            tools = M.Tools(s)
+            for model in ("GSQ-RCO-IQ3_XXS", "Compact"):
+                for kv in [None, *qwen4_family.kv_choices(model, "cuda")]:
+                    with self.subTest(model=model, kv=kv):
+                        _, args = tools.install_plan(qwen4_family.FAMILY, model, 262144, "yes", kv, None, None, None, "auto", None, None)
+                        self.assertNotIn("--low-ram", args)
+                        self.assertEqual(args.count("--kv"), int(kv is not None))
+                        if kv is not None:
+                            self.assertEqual(args[args.index("--kv") + 1], kv)
+
     def test_recommendation_follows_ram(self):
         s = M.Strata(HERE.parent)
         gpu = [{"index": 0, "name": "x", "vram_gb": 24.0, "usable": True, "vendor": "nvidia"}]
