@@ -8278,6 +8278,27 @@ class Service:
                             segment_done = getattr(self.engine, "last", None)
                             if segment_done is not None and segment_done is not segment_before:
                                 segments.append(dict(segment_done, pass_n=pass_n))   # #7430: which pass of this request it is
+                        # Single-chat replay diagnostic. Compare consecutive frontend passes, not GPU cache state.
+                        if (self.family == "deepseek41" and os.environ.get("STRATA_DS4_PREFIX_TRACE") == "1"
+                                and not getattr(self.engine, "batch", 0)):
+                            from array import array
+                            if nonfinite or cancel.is_set():
+                                self._ds4_previous = None
+                            else:
+                                previous = getattr(self, "_ds4_previous", None)
+                                if previous is not None:
+                                    prior, prior_prompt = previous
+                                    matched = 0
+                                    for old_id, new_id in zip(prior, prompt):
+                                        if old_id != new_id:
+                                            break
+                                        matched += 1
+                                    print(f"[ds4-prefix] pass={pass_n} old_prompt={prior_prompt} "
+                                          f"old_output={len(prior) - prior_prompt} new_prompt={len(prompt)} "
+                                          f"matched={matched}", file=sys.stderr, flush=True)
+                                current = array("i", prompt)
+                                current.extend(seg)
+                                self._ds4_previous = (current, len(prompt))
                         if nonfinite and not cancel.is_set():
                             # #879: the engine emitted none of the poisoned window's tokens and reads its next prompt
                             # from token 0.  Nothing sent yet: the same request once more, unseen by the client
