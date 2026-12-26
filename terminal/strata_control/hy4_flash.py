@@ -219,11 +219,15 @@ def apply_runtime_defaults(cfg: dict, s, computer) -> None:
     Keep provenance so a second resolution (e.g. enabling CPU experts or changing
     cards) can recompute our defaults without erasing the user's overrides.
     """
+    # A catalog launch can inherit the DFly arguments written by setup without a local --dfly-model.
+    args = cfg.get("args") or []
+    dfly = bool(s.dfly_model) or (_flag_value(args, "--draft") in ("dfly", "dfly2.1")
+                                 and bool(_flag_value(args, "--draft-model")))
     env = cfg.setdefault("env", {})
     previous = cfg.pop("hy4_flash_runtime_defaults", {})
     for key, value in previous.items():
         if key not in s.extra and env.get(key) == value:
-            base = serving_environment(s.mtp == "on" or bool(s.dfly_model))
+            base = serving_environment(s.mtp == "on" or dfly)
             if key in base:
                 env[key] = base[key]
             else:
@@ -290,8 +294,8 @@ def apply_runtime_defaults(cfg: dict, s, computer) -> None:
     if mtp and "window_cpu" not in caps and cpu_key not in s.extra and env.get(cpu_key, "0") != "0":
         # An engine without CPU verify windows keeps MTP on the GPU rather than losing the window.
         env[cpu_key] = auto[cpu_key] = "0"
-    compatible = ((mtp_shape_ok or (bool(s.dfly_model) and "dfly" in caps)) and (str(env.get(cpu_key, "0")) == "0" or "window_cpu" in caps)
-                  and on("STRATA_HY4_FLASH_ASYNC_MOE") and (s.dfly_model or s.resident_experts or on("STRATA_HY4_FLASH_PIN_EXPERT_MMAP"))
+    compatible = ((mtp_shape_ok or (dfly and "dfly" in caps)) and (str(env.get(cpu_key, "0")) == "0" or "window_cpu" in caps)
+                  and on("STRATA_HY4_FLASH_ASYNC_MOE") and (dfly or s.resident_experts or on("STRATA_HY4_FLASH_PIN_EXPERT_MMAP"))
                   and not on("STRATA_DF_PDL") and
                   (not on("STRATA_HY4_FLASH_PREFILL_BORROW") or "window_borrow" in caps))
     default("STRATA_HY4_FLASH_WINDOW", compatible and "window" in caps)

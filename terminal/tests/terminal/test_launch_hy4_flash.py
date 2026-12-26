@@ -397,6 +397,26 @@ def h20_computer():
     return c
 
 
+@pytest.mark.parametrize("kind", ["dfly", "dfly2.1"])
+def test_installed_dfly_window_follows_the_engine_args(kind):
+    # Setup writes the companion into the base config. A catalog launch has no local --dfly-model.
+    s = S.LaunchSettings(family="hy4-flash", model="Q4_K_M", gpus=[0], mtp="off")
+    key = "STRATA_HY4_FLASH_WINDOW"
+    cfg = {"exe": "fixture", "backend": "cuda", "env": hy4_flash.serving_environment(True),
+           "args": ["--draft", kind, "--draft-model", "companion.gguf"]}
+    caps = {"dfly", "window", "window_cpu"}
+    with mock.patch.object(hy4_flash, "runtime_capabilities", return_value=caps):
+        hy4_flash.apply_runtime_defaults(cfg, s, computer())
+        assert cfg["hy4_flash_runtime_defaults"][key] == "1"
+        caps.remove("window_cpu")
+        hy4_flash.apply_runtime_defaults(cfg, s, computer())
+        assert cfg["env"][key] == "0"
+        caps.add("window_cpu")
+        cfg["args"] = ["--draft", "off"]
+        hy4_flash.apply_runtime_defaults(cfg, s, computer())
+        assert cfg["env"][key] == "0"
+
+
 def test_measured_runtime_defaults_and_recomputation():
     s = S.LaunchSettings(family="hy4-flash", mtp="on", gpus=[0], model_path="fixture")
     cfg = {"exe": "fixture", "backend": "cuda", "env": hy4_flash.serving_environment(True)}
