@@ -9597,7 +9597,7 @@ def update_install(have: list, a) -> int:
     outdated = []
     for cfg_path in have:
         cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
-        exe = str(cfg["exe"])
+        exe = str(cfg.get("exe") or "")
         if engine_component.is_reference(exe):            # managed by Control, not a local engine path
             versions[exe] = ()
             continue
