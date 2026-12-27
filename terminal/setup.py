@@ -16776,6 +16776,7 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
     parallel = max(1, min(int(getattr(a, "parallel", None) or glimmer_family.DEFAULT_PARALLEL), glimmer_family.PARALLEL_MAX))
     kv_word = str(getattr(a, "kv", None) or glimmer_family.DEFAULT_KV).lower()
     if kv_word not in glimmer_family.KV_FORMATS:
+        warn(f"--kv {kv_word} is not a Muse-Glimmer format. Using --kv {glimmer_family.DEFAULT_KV} instead.")
         kv_word = glimmer_family.DEFAULT_KV
     vision = getattr(a, "vision", None) not in ("no", "none")
     vis_choice = getattr(a, "vision_mode", None) or (getattr(a, "vision", None) if getattr(a, "vision", None) in ("cpu", "gpu") else None)

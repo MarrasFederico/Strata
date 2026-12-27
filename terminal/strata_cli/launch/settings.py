@@ -641,6 +641,8 @@ def check_glimmer(s: LaunchSettings, *, vram_gb: float | None, ram_gb: float | N
         return out
     try:
         from strata_control import glimmer_family, glimmer_fit
+        if s.kv and s.kv.lower() not in glimmer_family.KV_FORMATS:
+            out.append(Notice("warn", f"Ignoring --kv {s.kv}. Muse-Glimmer takes {', '.join(glimmer_family.KV_FORMATS)}."))
         backend = {"amd": "hip", "intel": "sycl", "apple": "metal"}.get(str(vendor or "").lower(), "cuda")
         if not glimmer_family.backend_shipped(backend):
             out.append(Notice("warn", glimmer_family.not_shipped_words(backend), "It will not start on this computer in this release."))

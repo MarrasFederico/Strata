@@ -38,6 +38,20 @@ class SettingsRules(unittest.TestCase):
         self.assertEqual(S.context_label(131072), "128K")
         self.assertEqual(S.words_for(131072), "about 98,000 words")
 
+    def test_glimmer_warns_only_for_unsupported_kv_formats(self):
+        for kv in ("int8", "k8v4", "auto", "q8_0", "fp16", None):
+            with self.subTest(kv=kv):
+                settings = S.LaunchSettings(family="glimmer", model="Q8_0", kv=kv)
+                notes = S.check_glimmer(settings, vram_gb=24, ram_gb=64)
+                warnings = [n for n in notes if "--kv" in n.text]
+                if kv in ("int8", "k8v4"):
+                    self.assertEqual(len(warnings), 1)
+                    self.assertEqual(warnings[0].level, "warn")
+                    self.assertIn(f"--kv {kv}", warnings[0].text)
+                    self.assertIn("q8_0", warnings[0].text)
+                else:
+                    self.assertEqual(warnings, [])
+
     def test_parallel_warning_is_a_warning_not_an_error(self):
         notes = S.check_parallel(S.LaunchSettings(parallel=4), vram_gb=12)
         self.assertEqual([n.level for n in notes], ["warn"])
