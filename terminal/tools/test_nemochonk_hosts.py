@@ -130,6 +130,20 @@ class Hosts(unittest.TestCase):
         self.assertEqual(len(self.measured), n)                                     # no second measurement
         self.assertEqual(tok[0], "www.modelscope.ai")
 
+    def test_one_host_keeps_the_pinned_revision_before_main(self):
+        name = "NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ2_S.gguf"
+        for choice in ("auto", "modelscope", "huggingface"):
+            self.setting(choice)
+            with self.subTest(choice=choice), mock.patch.dict(os.environ, {F.GSQRCO_SOURCE_ENV: ""}):
+                order, mirrors, switch = self.hosts(name)
+                self.assertEqual(order, ["huggingface.co", "huggingface.co"])
+                self.assertEqual([url.split("/resolve/")[1] for url in mirrors],
+                                 [F.GSQRCO_REVISION + "/" + name, "main/" + name])
+                self.assertIsNone(switch)
+                self.assertFalse(any(setup.source_hint(url) for url in mirrors))
+        self.assertEqual(self.measured, [])
+        self.assertNotIn("other hosts", self.out.getvalue())
+
     def test_a_small_file_first_is_not_measured(self):
         self.paces = {"www.modelscope.ai": 90e6}
         order = self.hosts(F.TOKENIZER_NEEDED[0])[0]

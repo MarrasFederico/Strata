@@ -255,8 +255,11 @@ def source_setting() -> tuple[str, str]:
 def source_hint(url: str) -> str:
     """The recommendation that goes with a failed download from Hugging Face: ModelScope, by an explicit choice."""
     if "huggingface" in url or "hf-mirror" in url:
-        return ("; if huggingface.co does not reach you (mainland China), the same files are on ModelScope: run setup "
-                "with --source modelscope (docs/INSTALL.md)")
+        match = HF_FILE.match(url)
+        if match and match.group("repo") in (nemochonk_family.GSQRCO_REPO, nemochonk_family.CHIPS_REPO):
+            return ""
+        return ("; for files also available on ModelScope, use strata install --source modelscope "
+                "(docs/INSTALL.md)")
     return ""
 
 
@@ -17026,9 +17029,10 @@ def nemochonk_source_plan(name: str) -> tuple[list, tuple, float | None]:
     srcs = nemochonk_repo_sources(name=name)
     if any(not download_source.site_of(s) for s in srcs):
         return srcs, (), None                          # the person's own source: theirs first, the shipped hosts after it as listed, no measurement
-    if len(srcs) <= 1:
+    # One host can list several revisions (GSQ-RCO: pinned first, then main). Ranking by site would keep only the last.
+    if len({download_source.site_of(s) for s in srcs}) <= 1:
         mirrors = tuple(u for s in srcs for u in nemochonk_family.urls_for(name, s))
-        return srcs, mirrors, None                     # single-host community pack (e.g. Kujirachan CHiPS-Abliterated): no cross-host speed race needed
+        return srcs, mirrors, None
     pin = nemochonk_family.FILES.get(name) or nemochonk_family.TOKENIZER_FILES.get(name)
     rates = nemochonk_repo_rates(srcs, download_source.probe_sites(srcs, choice), name, pin[0] if pin else None)
     ordered = download_source.arrange(srcs, choice, rates)
