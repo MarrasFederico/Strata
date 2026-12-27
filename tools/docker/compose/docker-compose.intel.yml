@@ -20,6 +20,7 @@ services:
       PARALLEL: ${PARALLEL:-}
       VISION: ${VISION:-off}
       TUNE: ${TUNE:-skip}
+      STRATA_SET: ${STRATA_SET:-}
       API_KEY: ${API_KEY:-}
     volumes:
       - strata-data:/data

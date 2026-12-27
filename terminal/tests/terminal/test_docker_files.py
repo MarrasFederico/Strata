@@ -216,6 +216,7 @@ class Compose(unittest.TestCase):
             self.assertTrue(svc["ports"][0].startswith("${STRATA_BIND:-127.0.0.1}:"), f"{name}: the port must default to this computer only")
             for var in ("MODEL", "MODEL_PATH", "CONTEXT", "PARALLEL", "VISION", "TUNE", "API_KEY"):
                 self.assertIn(var, svc["environment"], f"{name}: {var}")
+            self.assertEqual(svc["environment"].get("STRATA_SET"), "${STRATA_SET:-}", name)
             self.assertIn("strata-data", self.load(name)["volumes"], name)
 
     def test_gpu_access_per_vendor(self):
