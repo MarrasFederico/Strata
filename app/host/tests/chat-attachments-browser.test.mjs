@@ -57,7 +57,8 @@ test('chat composer keeps attachments isolated per chat when switching sessions'
   await chips.getByText('beta.txt').waitFor();
   await switchTo(chatA);
   assert.deepEqual(await chips.allTextContents(), ['alpha.txt', 'doc.pdf', 'late.txt']);
-  await page.getByTitle('Remove alpha.txt').click();
+  const alpha = page.locator('.composer-att').filter({has: page.getByText('alpha.txt', {exact: true})});
+  await alpha.locator('button.st-btn--icon').click();
   await switchTo(chatB);
   assert.deepEqual(await chips.allTextContents(), ['beta.txt']);
   await switchTo(chatA);
