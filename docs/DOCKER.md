@@ -166,8 +166,15 @@ settings and they replace the saved ones (tuning results are kept). To change on
 variable; the model and tuning stay in `/data`. Anything else: `docker exec strata strata launch --help`, or
 `docker run --rm IMAGE strata launch --plan --family qwen --model q2_0` to see what a choice would do without starting anything.
 
-What is in the volume `/data`: `Strata-data/` (model files, the prepared pack), `state/` (presets, tuning, the key), `install/`
-(run settings and logs), `home/`. The engine and the Terminal are in the image, so updating the image never touches your files.
+With the default preset name (`PRESET=docker`), look in the volume under `/data`:
+
+- `config/strata/launch-presets/docker.json` holds the saved choices. Settings passed at startup override the corresponding
+  choices and can be saved back to this preset.
+- `install/` holds the installed run settings and logs. The launcher combines the installed settings with your choices to
+  generate `state/strata/launch/docker.json`. Changes made directly to that file can be lost on the next launch.
+- `Strata-data/` holds model files and the prepared pack. Tuning and the key are under `state/`. The volume also holds `home/`.
+
+The engine and the Terminal are in the image, so updating the image never touches your files.
 
 To keep it all on a big disk, mount a folder there instead of the named volume: `-v /mnt/big/strata:/data` (the folder must be writable by the
 container's user). Nothing large is written anywhere else in the container.
