@@ -95,6 +95,64 @@ class EffortBudgets(Qwen4Family):
         self.assertEqual(budget(), 6000)
         self.assertEqual(budget(reasoning_effort="medium"), 6000)
 
+    def test_turn_budget_counts_visible_assistant_reasoning_since_user(self):
+        self.svc.set_effort_budgets({"low": 4079})
+        messages = USER + [{"role": "assistant", "content": "earlier", "reasoning_content": "x"*6000}] + USER + [
+            {"role": "assistant", "content": "answer", "reasoning_content": "a"*1000},
+            {"role": "tool", "content": "result"*2000},
+            {"role": "assistant", "content": "", "reasoning_content": "b"*24},
+            {"role": "tool", "content": "another result"}]
+
+        def check(history, level="low", **fields):
+            req = self.svc.with_shared({"reasoning_effort": level, **fields}, "openai")
+            _, thinking, _ = self.svc.prepare(history, None, FE.effort_kwargs(level), req=req)
+            return thinking, self.svc.reasoning_budget(req)
+
+        self.assertEqual(check(messages), (True, 4079))
+        self.svc.set_budget_scope("turn")
+        self.assertEqual(check(messages), (True, 3055))
+        self.assertEqual(check(messages, thinking_token_budget=512), (True, 512))
+        self.assertEqual(check(messages, thinking_budget=6000), (True, 3055))
+        self.assertEqual(check(messages, reasoning_budget_tokens=0), (True, 3055))
+        self.assertEqual(check(messages, "high"), (True, None))
+        self.assertEqual(check(messages, "xhigh"), (True, None))
+        self.assertFalse(check(messages, "off")[0])
+        self.assertEqual(check(messages + USER), (True, 4079))
+        self.assertEqual(check(messages[-2:]), (True, 4079))
+        redacted = [{"role": "assistant", "content": "omitted"}, {"role": "tool", "content": "result"}]
+        self.assertEqual(check(USER + redacted), (True, 4079))
+        self.assertEqual(check(messages + redacted), (True, 3055))
+        self.assertEqual(check(USER, strata_turn_remaining=1), (True, 4079))
+        self.assertEqual(check(messages), (True, 3055))  # replay is stateless
+        self.svc.set_effort_budgets({"low": 1024})
+        self.assertFalse(check(messages)[0])
+        self.assertTrue(check(USER)[0])
+
+    def test_turn_budget_anthropic_tool_results_and_wrap_up(self):
+        self.svc.set_effort_budgets({"omitted": 4079})
+        self.svc.set_budget_scope("turn")
+        text = "prior" + D.REASONING_WRAP_UP.removesuffix("</think>")
+        result = {"type": "tool_result", "tool_use_id": "id1", "content": "done"}
+
+        def budget(blocks):
+            history = USER + [
+                {"role": "assistant", "content": [{"type": "thinking", "thinking": text},
+                                                  {"type": "tool_use", "name": "echo", "id": "id1", "input": {}}]},
+                {"role": "user", "content": blocks}]
+            req = self.svc.with_shared({"messages": history}, "anthropic")
+            messages, tools, kw = FE.anthropic_to_messages(req)
+            self.svc.prepare(messages, tools, kw, req=req)
+            return self.svc.reasoning_budget(req)
+
+        self.assertEqual(budget([result]), 4079 - len(self.svc.tok.encode(text, parse_special=False)))
+        self.assertEqual(budget([result, {"type": "text", "text": "next question"}]), 4079)
+
+    def test_turn_scope_validation(self):
+        for bad in (False, 1, None, "conversation", "turn"):
+            with self.assertRaisesRegex(ValueError, "reasoning_budget_scope"):
+                self.svc.set_budget_scope(bad)
+        self.svc.set_budget_scope("request")
+
     def test_request_wins_even_at_zero(self):
         self.svc.set_effort_budgets({"low": 4096})
         for name in ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):

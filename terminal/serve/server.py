@@ -5650,6 +5650,7 @@ class Service:
         self.reasoning_loop_recovery = False
         self.reasoning_budget_configured = False         # the config named reasoning_budget_tokens (0 included): no family default
         self.reasoning_budget_tokens = 0                 # #123: the config's default thinking budget (0: none)
+        self.reasoning_budget_scope = "request"
         self.reasoning_budget_tokens_by_effort = {}      # #11594: Qwen4 run defaults by effort
         self.repeat_stop_tokens = REPEAT_STOP_TOKENS     # #606: one token this many times in a row ends a reply (0: off)
         self.anthropic_think_unasked = True               # #278: "anthropic_thinking": "on_request" -> False
@@ -6116,6 +6117,46 @@ class Service:
                 raise ValueError(f"{key}.{level}: expected a non-negative integer (0: no budget)")
         self.reasoning_budget_tokens_by_effort = dict(budgets)
 
+    def set_budget_scope(self, scope) -> None:
+        if scope not in ("request", "turn") or (scope == "turn" and not self.reasoning_budget_tokens_by_effort):
+            raise ValueError('reasoning_budget_scope: expected "request" or "turn" with Qwen4 reasoning_budget_tokens_by_effort')
+        self.reasoning_budget_scope = scope
+
+    def _budget_level(self, req, kwargs):
+        word = req.get("strata_effort")
+        if word in ("medium", "omitted") and word in self.reasoning_budget_tokens_by_effort:
+            return word
+        return qwen4_dialect.template_kwargs(kwargs).get("reasoning_effort") or "high"
+
+    def _turn_budget(self, messages, kwargs, req):
+        """Use only the replayed turn. No shared counter, cache lookup or estimate from the answer text."""
+        req.pop("strata_turn_remaining", None)
+        if not thinking_enabled(kwargs):
+            return kwargs
+        remaining = self.reasoning_budget_tokens_by_effort.get(self._budget_level(req, kwargs))
+        if not remaining:
+            return kwargs
+        # The frontends normalize tool results (including Anthropic user blocks) to role=tool.
+        start = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].get("role") == "user"), None)
+        if start is None:
+            print("[strata] no user boundary: applying the reasoning budget per request", flush=True)
+            return kwargs
+        incomplete = False
+        for message in messages[start + 1:]:
+            if message.get("role") != "assistant":
+                continue
+            text = message.get("reasoning_content")
+            if not isinstance(text, str) or not text:
+                incomplete = True
+                continue
+            remaining -= len(self.tok.encode(text, parse_special=False))
+            if remaining <= 0:
+                return {**kwargs, "enable_thinking": False}  # a numeric zero means unlimited
+        if incomplete:
+            print("[strata] incomplete turn history: per-request cap minus visible reasoning only", flush=True)
+        req["strata_turn_remaining"] = remaining
+        return kwargs
+
     def with_budget_effort(self, req: dict, api: str) -> dict:
         """Save the client distinction lost when shared settings supply an effort or Qwen4 renders medium as high."""
         if not getattr(self, "reasoning_budget_tokens_by_effort", None):
@@ -6167,6 +6208,10 @@ class Service:
                     print(f"[strata] the client's default thinking budget of {value} tokens is held to {cap} for Inkling at this level "
                           "(inkling_budget_cap false in the run config, or STRATA_INKLING_BUDGET_CAP=0, keeps the full budget)", flush=True)
                 value = cap
+        if getattr(self, "reasoning_budget_scope", "request") == "turn":
+            remaining = req.get("strata_turn_remaining")
+            if type(remaining) is int and remaining > 0:
+                return min(remaining, value) if value > 0 else remaining
         return value if value > 0 else None
 
     def _release_orphan_encoder(self) -> bool:
@@ -7311,6 +7356,10 @@ class Service:
         if getattr(self, "ling32", False):   # the thinking switch is always explicit (the template's own default is ON): the request's, else the config's `thinking`
             kwargs = {**kwargs, "enable_thinking": ling32_dialect.wants_thinking(kwargs)}
         fetched = self._note_unreadable_tool_images(messages, cancel, retained)
+        if getattr(self, "reasoning_budget_scope", "request") == "turn" and isinstance(req, dict):
+            kwargs = self._turn_budget(messages, kwargs, req)
+            # Do not let restored text become client-supplied reasoning on a retry or the next MCP round.
+            messages = [dict(m) if m.get("role") == "assistant" else m for m in messages]
         self._restore_reasoning(messages, log=kwargs.get("enable_thinking") is not False)
         ids, closed = self._encode_prompt(messages, tools, kwargs)
         encoded_ids = ids
@@ -7531,10 +7580,10 @@ class Service:
             return ids, level > 0.0 and not force and continuation_of(messages) != "answer", max_new
         if getattr(self, "reasoning_budget_tokens_by_effort", None) and isinstance(req, dict):
             # A missing override inherits the rendered level, including the shared/config default.
-            if not thinking:
+            if thinking:
+                req["strata_effort"] = self._budget_level(req, kwargs)
+            elif self.reasoning_budget_scope != "turn":
                 req["strata_effort"] = None
-            elif req.get("strata_effort") not in ("medium", "omitted") or req["strata_effort"] not in self.reasoning_budget_tokens_by_effort:
-                req["strata_effort"] = qwen4_dialect.template_kwargs(kwargs).get("reasoning_effort") or "high"
         # continue_final_message: going on with the answer, the thinking is over (the parser starts in the answer)
         return ids, thinking and continuation_of(messages) != "answer", max_new
 
@@ -8925,7 +8974,8 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
                 "Explain any gaps in the available evidence. Do not request or emit further tool calls."})
             yield "mcp", {"event": "limit", "max_rounds": max_rounds}
         try:
-            ids, thinking, max_new = svc.prepare(messages, tools, kw, max_req, cancel=cancel)
+            turn_req = sampling if getattr(svc, "reasoning_budget_scope", "request") == "turn" else None
+            ids, thinking, max_new = svc.prepare(messages, tools, kw, max_req, req=turn_req, cancel=cancel)
         except ClientGone:                                      # #1999: the client left while a picture was prepared
             done = {**done, "finish": "cancel"}
             break
@@ -12550,6 +12600,11 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
     if cfg.get("reasoning_budget_tokens_by_effort") is not None:
         try:
             svc.set_effort_budgets(cfg["reasoning_budget_tokens_by_effort"])
+        except ValueError as e:
+            raise SystemExit(f"[strata] config {e}")
+    if "reasoning_budget_scope" in cfg:
+        try:
+            svc.set_budget_scope(cfg["reasoning_budget_scope"])
         except ValueError as e:
             raise SystemExit(f"[strata] config {e}")
     if cfg.get("reasoning_budget_tokens") is not None:  # #123: a default thinking budget for every request
