@@ -99,6 +99,10 @@ static inline float _cvtsh_ss(unsigned short h) {
 #if defined(__clang__)
 #define HY4_PUSH_NEON_DP _Pragma("clang attribute push (__attribute__((target(\"+dotprod\"))), apply_to=function)")
 #define HY4_POP_NEON _Pragma("clang attribute pop")
+#elif defined(__GNUC__) && __GNUC__ < 12
+// GCC 11 needs the full target to inline vdotq_s32, as in sk_codecs.cpp. Keep the runtime dotprod check.
+#define HY4_PUSH_NEON_DP _Pragma("GCC push_options") _Pragma("GCC target(\"arch=armv8.2-a+dotprod\")")
+#define HY4_POP_NEON _Pragma("GCC pop_options")
 #elif defined(__GNUC__)
 #define HY4_PUSH_NEON_DP _Pragma("GCC push_options") _Pragma("GCC target(\"+dotprod\")")
 #define HY4_POP_NEON _Pragma("GCC pop_options")
