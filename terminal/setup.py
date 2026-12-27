@@ -274,11 +274,17 @@ def proxy_hint() -> str:
 
 
 def ms_file(url: str):
-    """(repo, path) when `url` is a Hugging Face file of a repository setup knows (HF_REVISIONS), else None."""
+    """(repo, path) for a Hugging Face file with a known ModelScope counterpart, else None."""
     m = HF_FILE.match(url)
-    if m is None or m.group("repo") not in HF_REVISIONS:
+    if m is None:
         return None
-    return m.group("repo"), m.group("path")
+    repo = m.group("repo")
+    if repo == dsv41_family.GSQ_REPO:                  # #11924: the shipped GSQ files use main, outside HF_REVISIONS
+        if dsv41_family.source_override() or m.group("rev") != dsv41_family.GSQ_REVISION:
+            return None
+    elif repo not in HF_REVISIONS:
+        return None
+    return repo, m.group("path")
 
 
 def ms_url(repo: str, path: str) -> str:

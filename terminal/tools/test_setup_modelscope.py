@@ -105,10 +105,34 @@ class Download(Base):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def api(self, sha):
-        p = self.www / "api" / "v1" / "models" / REPO / "repo" / "files"
+    def api(self, sha, repo=REPO, path=PATH):
+        p = self.www / "api" / "v1" / "models" / repo / "repo" / "files"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"Data": {"Files": [{"Path": PATH, "Size": len(self.data), "Sha256": sha}]}}))
+        p.write_text(json.dumps({"Data": {"Files": [{"Path": path, "Size": len(self.data), "Sha256": sha}]}}))
+
+    def test_deepseek41_uses_saved_modelscope_and_checks_the_file(self):
+        family = setup.dsv41_family
+        name = family.shards_of("GSQ-RCO-IQ2_XXS")[0]
+        repo = family.GSQ_REPO
+        os.environ.pop("STRATA_SOURCE")
+        os.environ.pop(family.SOURCE_ENV, None)
+        os.environ["STRATA_SETTINGS_FILE"] = str(Path(self.tmp.name) / "settings.json")
+        setup.download_source.save(setup.source_home(), "modelscope")
+        self.assertEqual(setup.ms_file(family.urls_for(name)[0]), (repo, name))
+        f = self.www / "models" / repo / "resolve" / "master" / name
+        f.parent.mkdir(parents=True)
+        f.write_bytes(self.data)
+        sha = hashlib.sha256(self.data).hexdigest()
+        self.api(sha, repo, name)
+        with mock.patch("strata_control.discovery.find_in_hf_cache", return_value=None):
+            dst = setup.dsv41_fetch(None, name, self.dst.parent, False)
+        self.assertEqual(dst.read_bytes(), self.data)
+        self.assertIn("sha256 " + sha, dst.with_name(name + ".done").read_text())
+
+    def test_deepseek41_custom_source_stays_on_its_host(self):
+        family = setup.dsv41_family
+        os.environ[family.SOURCE_ENV] = f"https://custom.example/{family.GSQ_REPO}/resolve/main"
+        self.assertIsNone(setup.ms_file(family.urls_for(family.DSPARK_FILE)[0]))
 
     def test_right_hash_is_kept(self):
         sha = hashlib.sha256(self.data).hexdigest()
