@@ -2794,6 +2794,12 @@ class StrataEngine:
                         carry_leg(carry, self.last)         # #1869: the solo leg's figures; the slot's admission (a copy of
                                                             # the held prefix: prompt_read 1) and BDONE replace them
                         prompt = list(ids) + out            # promoted: it continues in a batch slot from here
+                        if solo_leg is not None and finish == "cancel" and len(out) > solo_leg[1]:
+                            # Inkling's GEN fed all but the last token to slot 0. Let pick_slot see that prefix now (#8524).
+                            with self.slot_cv:
+                                if self.gen == born and not self.slot_busy[0]:
+                                    self.slot_held[0] = prompt[:-1]
+                            solo_leg = None     # a later BGEN can be refused or finish in a different slot
                 while True:
                     if slot is None:
                         # a free slot (they free themselves at BDONE, which needs no control lines): the one that holds

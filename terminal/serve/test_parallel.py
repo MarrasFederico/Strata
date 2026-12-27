@@ -1251,9 +1251,9 @@ class SlotRead(FakeEngineCase):
     def tokens(self, ids, max_new=64):
         return [t for t in self.engine.generate_batched(list(ids), max_new, {}, threading.Event()) if t is not None]
 
-    def two_chats(self):
+    def two_chats(self, first=b"first LONGREPLY chat "):
         """Two conversations decoded at once, each left in a slot -> (prompt, reply) of the second."""
-        a, b = list(b"first LONGREPLY chat " + b"a" * 600), list(b"second chat " + b"b" * 600)
+        a, b = list(first + b"a" * 600), list(b"second chat " + b"b" * 600)
         out = {}
         ta = threading.Thread(target=lambda: out.__setitem__("a", self.tokens(a)))
         ta.start()
@@ -1263,6 +1263,27 @@ class SlotRead(FakeEngineCase):
         self.assertEqual(bytes(out["a"][:-1]), b"ok, " + b"la " * 15 + b"done.")
         self.assertEqual(bytes(out["b"][:-1]), b"ok, done.")
         return b, out["b"]
+
+    def test_inkling_promotion_keeps_the_solo_slot(self):
+        self.start(2, slot_cache=True, more=("--slotread",))
+        self.engine.inkling_engine = True
+        self.two_chats()
+        commands = [line.split() for line in self.log.read_text().splitlines()]
+        self.assertEqual(commands[0][0], "GEN")
+        # The longer request continued from GEN. The unrelated arrival takes the other slot.
+        batch = [(int(c[1]), int(c[2])) for c in commands if c[0] == "BGEN"]
+        self.assertEqual([slot for slot, _ in batch], [0, 1], commands)
+        self.assertGreater(batch[0][1], int(commands[0][2]))
+
+    def test_inkling_refused_promotion_does_not_claim_the_other_slots_reply(self):
+        self.start(2, slot_cache=True, more=("--slotread",))
+        self.engine.inkling_engine = True
+        first = b"LONGREPLY BUSYSLOT "
+        self.two_chats(first)
+        commands = self.log.read_text().splitlines()
+        self.assertEqual(commands[1], "REFUSED 0", commands)
+        self.assertTrue(commands[2].startswith("BGEN 1 "), commands)
+        self.assertNotEqual(self.engine.slot_held[0][:len(first)], list(first))
 
     def test_the_next_turn_is_read_in_its_slot_and_gives_the_whole_reply(self):
         self.start(2, slot_cache=True, more=("--slotread",))
