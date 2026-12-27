@@ -8890,7 +8890,12 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
         messages.append({"role": "assistant", "content": "".join(text).strip(),
                          **({"reasoning_content": "".join(reasoning).strip()} if reasoning else {}),
                          "tool_calls": [{"function": {"name": c.name, "arguments": c.arguments}} for c in calls]})
-        messages += [{"role": "tool", "content": r} for r in results]
+        # These results bypass frontend._name_tool_results. Muse and Inkling use the name in the tool header.
+        for call, result in zip(calls, results):
+            message = {"role": "tool", "content": result}
+            if svc.family in ("muse", "inkling2"):
+                message["name"] = call.name
+            messages.append(message)
         if rounds >= max_rounds:
             finalizing = True
             tools = None

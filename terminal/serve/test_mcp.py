@@ -386,6 +386,20 @@ class ToolLoop(unittest.TestCase):
         self.assertIn("<tool_response>\nhello from the tool\n</tool_response>", second)
         self.assertEqual(cs[-1]["usage"]["prompt_tokens"], len(self.engine.prompts[1]))
 
+    def test_mcp_results_keep_the_function_names_for_muse_and_inkling(self):
+        # The model's tool syntax is scripted as usual. Inspect the history handed to the next prompt.
+        from unittest.mock import patch
+        script = call_script("fake__echo", text="first") + "\n" + call_script("fake__add", a=2, b=3)
+        self.start(script, "</think>\n\nDone.", script, "</think>\n\nDone.")
+        for family in ("muse", "inkling2"):
+            with self.subTest(family=family), patch.object(self.svc, "family", family), \
+                    patch.object(self.svc, "prepare", wraps=self.svc.prepare) as prepare:
+                code, text = self.post({"strata_mcp": True}, stream=False)
+                self.assertEqual(code, 200, text)
+                messages = prepare.call_args.args[0]
+                results = [(m.get("name"), m["content"]) for m in messages if m["role"] == "tool"]
+                self.assertEqual(results, [("fake__echo", "first"), ("fake__add", "5")])
+
     def test_a_call_the_output_ends_inside_is_not_run(self):
         """#211: the model's turn ends inside an MCP call: nothing runs (it used to run with no arguments)."""
         script = call_script("fake__echo", text="hello from the tool")
