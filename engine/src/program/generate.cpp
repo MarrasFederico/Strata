@@ -21550,10 +21550,25 @@ int main(int argc, char** argv) {
             });
         }
 #endif
-        auto next_line = [&](std::string& out) -> bool {
+        auto next_line = [&](std::string& out, bool between_requests = true) -> bool {
             std::unique_lock<std::mutex> lk(in_mu);
             const auto ready = [&] { return !in_lines.empty() || in_eof; };
+            // --conversation-spill-idle-s: write the live conversation, then the parked ones the SSD tier lacks, one
+            // per idle interval. Keep the same deadline if memory pressure ends the Metal polling loop.
+            const auto interval = std::chrono::seconds(o.conversation_spill_idle_s);
+            auto next_write = Clock::now() + interval;
+            bool idle_pending = between_requests && spill_persist_one && o.conversation_spill_idle_s > 0;
+            const auto write_idle = [&] {
+                lk.unlock();
+                const bool more = (spill_live && spill_live("idle", std::nullopt)) || spill_persist_one("idle");
+                lk.lock();
+                if (more) next_write = Clock::now() + interval;
+                return more;
+            };
 #if defined(STRATA_GPU_METAL)
+            const auto poll_idle_write = [&] {
+                if (idle_pending && !ready() && Clock::now() >= next_write) idle_pending = write_idle();
+            };
             const long idle_ms = 0;   // no fixed idle timer: the arena follows memory (see window.cpp)
             const bool on_pressure = true;
             if (strata::metal_engine::arena_dynamic()) {
@@ -21590,6 +21605,7 @@ int main(int argc, char** argv) {
                         roomy_since = {};
                     }
                     lk.lock();
+                    poll_idle_write();
                 }
             }
             // not elastic: the whole arena (or a resident model's pages) goes back after IDLE_RELEASE_MS, or as soon as
@@ -21605,16 +21621,12 @@ int main(int argc, char** argv) {
                         lk.lock();
                         break;
                     }
+                    poll_idle_write();
                 }
             }
 #endif
-            // --conversation-spill-idle-s: no request for that long - write the live conversation, then the parked ones the SSD
-            // tier lacks, one at a time, waiting that long again between them (a request that comes meanwhile waits for at most one write)
-            while (spill_persist_one && o.conversation_spill_idle_s > 0 &&
-                   !in_cv.wait_for(lk, std::chrono::seconds(o.conversation_spill_idle_s), ready)) {
-                lk.unlock();
-                const bool more = (spill_live && spill_live("idle", std::nullopt)) || spill_persist_one("idle");
-                lk.lock();
+            while (idle_pending && !in_cv.wait_until(lk, next_write, ready)) {
+                const bool more = write_idle();
                 if (!more) break;
             }
             in_cv.wait(lk, ready);
@@ -34711,7 +34723,7 @@ int main(int argc, char** argv) {
                     std::fflush(stdout);
                     mq_asked = T;
                     std::string gm_line, gm_err;
-                    if (!next_line(gm_line)) { finish = "cancel"; break; }   // the server closed stdin
+                    if (!next_line(gm_line, /*between_requests=*/false)) { finish = "cancel"; break; }   // the server closed stdin
                     if (!strata::core::mask_parse_reply_rows(gm_line, gm_on, gm_rows, gm_words, gm_cut, gm_err)) {
                         std::fprintf(stderr, "strata serve: %s; the request ends\n", gm_err.c_str());
                         finish = "cancel";
