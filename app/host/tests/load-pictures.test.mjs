@@ -347,6 +347,27 @@ test('an installed model is prepared again in ITS data folder, never in the mode
   }
 });
 
+test('FP4-Local: the prepared pack and draft layer belong to the enclosing data folder', async () => {
+  const f = fixture({ layout: 'normal' });
+  try {
+    const prepared = join(f.dataFolder, 'models', 'nvidia--Qwen3.8-Flash-Next-FP4-Local', 'prepared');
+    const pack = join(prepared, 'pack'), mtp = join(prepared, 'mtp', 'rt');
+    mkdirSync(pack, { recursive: true });
+    mkdirSync(mtp, { recursive: true });
+    const dense = join(prepared, 'dense.gguf');
+    writeFileSync(dense, 'GGUF');
+    writeFileSync(f.configPath, JSON.stringify({ ...f.config(), args: ['--pack', pack, '--native', dense, '--mtp', mtp] }));
+    const before = f.settings();
+    const state = await f.native.refresh(true);
+    await f.native.plan({ family: 'qwen', model: 'IQ3_S', context: 32768, vision: 'yes', kv: 'int8' });
+    assert.equal(f.installs()[0].arguments.data_dir, f.dataFolder);
+    assert.equal(f.installs()[0].arguments.gguf_dir, undefined);
+    assert.equal(state.installed.models[0].runDataFolder, f.dataFolder);
+    assert.equal(state.installed.models[0].ownGgufDir, undefined);
+    assert.equal(f.settings(), before);
+  } finally { await f.native.close(); f.cleanup(); }
+});
+
 test('a model added with "Use a local GGUF" keeps its folder when the person later picks another downloads folder', async () => {
   const f = fixture({ layout: 'local' });
   try {
