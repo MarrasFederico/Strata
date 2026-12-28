@@ -112,6 +112,45 @@ class DeleteVersion(unittest.TestCase):
         self.assertNotIn(q8_shard1.name, self.removed(plan))
         self.assertTrue(any(Path(k["path"]) == q6_shard2 for k in plan["keep"]), plan["keep"])                        # the Q8 config still names the shared shard 2
 
+    def test_every_registered_trunk_names_its_own_first_shard(self):
+        app = mcp.Strata(self.root)
+        for build in F.GGUF_BUILDS:
+            with self.subTest(build=build):
+                trunk = self.models / F.gguf_trunk_view(build)
+                files, _ = app.model_paths({"arch": F.ARCH, "args": ["--native", str(trunk)]})
+                self.assertEqual(files, [trunk, self.models / Path(F.gguf_files(build)["shard1"][0]).name])
+
+        explicit = self.models / f"trunk40-{F.GGUF_BUILD}.gguf"
+        files, _ = app.model_paths({"arch": F.ARCH, "args": ["--native", str(explicit)]})
+        self.assertIn(self.models / Path(F.gguf_files(F.GGUF_BUILD)["shard1"][0]).name, files)
+
+    def test_unknown_trunk_does_not_claim_the_default_first_shard(self):
+        for name in ("trunk40-UD-unknown.gguf", "trunk40-AD-unknown.gguf"):
+            with self.subTest(name=name):
+                trunk = self.models / name
+                files, _ = mcp.Strata(self.root).model_paths({"arch": F.ARCH, "args": ["--native", str(trunk)]})
+                self.assertEqual(files, [trunk])
+
+    def test_atomic_and_ud_count_their_own_first_shards_and_share_the_ple(self):
+        ple = self.file("Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf", 41)
+        configs = {}
+        for build, size in (("AD-Uncensored-Q8_0", 101), ("UD-Q8_K_XL", 203)):
+            tag = f"qwen4-35b-a3b-{build.lower()}"
+            trunk = self.file(F.gguf_trunk_view(build), 17)
+            shard = self.file(Path(F.gguf_files(build)["shard1"][0]).name, size)
+            cfg = {"arch": F.ARCH, "model_name": tag, "args": ["--native", str(trunk), "--ple-gguf", str(ple)]}
+            config = self.root / f"strata-{tag}.json"
+            config.write_text(json.dumps(cfg), encoding="utf-8")
+            configs[tag] = config, trunk, shard, size
+        app = mcp.Strata(self.root)
+        usage = app.disk_usage()
+        self.assertEqual(usage["shared_bytes"], 41)
+        for tag, (config, trunk, shard, size) in configs.items():
+            self.assertEqual(usage["models"][tag]["bytes"], 17 + size)
+            plan = app.removal_plan(config)
+            self.assertEqual(self.removed(plan), {config.name, trunk.name, shard.name})
+            self.assertEqual([Path(k["path"]) for k in plan["keep"]], [ple])
+
     def test_a_custom_build_keeps_every_file_of_the_person(self):
         model, ple = self.file("my-own.strata"), self.file("my-ple.gguf")
         cfg = {"arch": F.ARCH, "custom": True, "model_name": "mine", "args": ["--model", str(model), "--ple-gguf", str(ple)], F.LOOP_CONFIG_KEY: str(self.file("my-loop.safetensors"))}

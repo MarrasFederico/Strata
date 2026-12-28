@@ -1679,11 +1679,13 @@ class Strata:
         if isinstance(mm, str) and mm.lower().endswith(".gguf") and cfg.get("arch") == "qwen4exp_q4_lite":
             files.append(Path(mm))                           # (a Qwen4 GGUF build's picture file; another installed model that names it keeps it: removal_plan's `shared`)
         for f in list(files):                           # a Qwen4 GGUF build's trunk view is made from its first shard, which no argument names (the PLE argument names shard 2, which for UD-Q8_K_XL is the UD-Q6_K_XL file): Delete took the view and left that shard (40 GB for UD-Q8_K_XL) behind
-            m = TRUNK_VIEW_NAME.match(f.name)
+            m = TRUNK_VIEW_NAME.fullmatch(f.name)
             if m and cfg.get("arch") == "qwen4exp_q4_lite":
                 try:
                     from strata_control import qwen4_family
-                    files.append(f.parent / qwen4_family.gguf_files(m.group(1) or qwen4_family.GGUF_BUILD)["shard1"][0].rsplit("/", 1)[-1])
+                    build = m.group(1) or qwen4_family.GGUF_BUILD
+                    if qwen4_family.is_gguf_build(build):       # gguf_files falls back to the default first shard for an unknown build
+                        files.append(f.parent / qwen4_family.gguf_files(build)["shard1"][0].rsplit("/", 1)[-1])
                 except (ImportError, KeyError, ValueError):
                     pass
         seen, once = set(), []
@@ -2844,7 +2846,7 @@ class Strata:
 
 
 SHARD_NAME = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$")
-TRUNK_VIEW_NAME = re.compile(r"^trunk40(?:-((?:UD|GSQ-RCO)-[A-Za-z0-9_]+))?\.gguf$")      # qwen4_family.gguf_trunk_view: trunk40.gguf (the default build) or trunk40-<build>.gguf
+TRUNK_VIEW_NAME = re.compile(r"trunk40(?:-([A-Za-z0-9_-]+))?\.gguf")      # qwen4_family.gguf_trunk_view: trunk40.gguf (the default build) or trunk40-<build>.gguf
 DEFAULT_MMPROJ_BYTES = 907_543_008          # the Flash-Next picture reader (mmproj BF16), when a family does not pin its size
 
 
