@@ -758,5 +758,13 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
             m.anchor_ready = false;
         }
     }
+    // The first generated token (index zero) was emitted before the first cycle.
+    static const bool trace_window = std::getenv("NCX_SPEC_DEBUG") != nullptr;
+    if (trace_window) {
+        const auto last = (unsigned long long)S.st.emitted;
+        const char* source = K == 0 ? "plain" : src == 0 ? "prediction" : src == 1 ? "lookup" : "mtp";
+        std::fprintf(stderr, "[ncx] spec window: out=%llu..%llu pos=%d rows=%d source=%s accepted=%d\n",
+                     last + 1 - (unsigned long long)emitted.size(), last, pos0, K + 1, source, n_acc);
+    }
     return (int)emitted.size();
 }
