@@ -224,6 +224,42 @@ class MoveTests(MoveCase):
                 mm._copy_verified(self.old / "models/coder/c.gguf", self.new / "x.gguf", 1, lambda: False, lambda n: None)
         self.assertEqual(caught.exception.code, "disk_full")
 
+    def test_a_new_file_in_the_way_survives_resume_and_leave(self):
+        self.cut_off(1)
+        rel = next(name for name in sorted(self.files) if (self.old / name).exists())
+        other = self.new / rel
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_bytes(b"X" * len(self.files[rel]))
+        with self.assertRaises(mm.MoveError):
+            mm.move(self.old, self.new, configs=[self.config])
+        self.assertIsNotNone(mm.interrupted(self.old))
+        mm.leave(self.old, self.new, configs=[self.config])
+        self.assertEqual(other.read_bytes(), b"X" * len(self.files[rel]))
+        for name, data in self.files.items():
+            self.assertEqual((self.old / name).read_bytes(), data)
+
+    def test_leaving_without_resuming_keeps_a_different_file(self):
+        self.cut_off(1)
+        rel = next(name for name in sorted(self.files) if (self.old / name).exists())
+        other = self.new / rel
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_bytes(b"other model")
+        mm.leave(self.old, self.new, configs=[self.config])
+        self.assertEqual(other.read_bytes(), b"other model")
+        self.assertEqual((self.old / rel).read_bytes(), self.files[rel])
+
+    def test_rename_keeps_different_destination_and_unrelated_download(self):
+        other = self.new / "models/coder/c.gguf"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"different")
+        partial = other.with_name("another.gguf.part")
+        partial.write_bytes(b"another download")
+        with self.assertRaises(mm.MoveError):
+            mm.move(self.old, self.new)
+        self.assertEqual(other.read_bytes(), b"different")
+        self.assertEqual(partial.read_bytes(), b"another download")
+        self.assertEqual((self.old / "models/coder/c.gguf").read_bytes(), self.files["models/coder/c.gguf"])
+
     def test_a_crash_leaves_a_part_and_the_next_run_finishes(self):
         stale = self.new / "models/gyro-s/a.gguf.part"
         stale.parent.mkdir(parents=True)

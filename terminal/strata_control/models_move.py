@@ -376,6 +376,12 @@ def _prune(folder: Path, stop_at: Path) -> None:
         p = p.parent
 
 
+def _duplicate(src: Path, dst: Path, stop: Callable[[], bool]) -> bool:
+    """A crash may leave a verified copy beside its original. Never treat another file or a link as that copy."""
+    return (not src.is_symlink() and not dst.is_symlink() and dst.is_file() and not src.samefile(dst)
+            and src.stat().st_size == dst.stat().st_size and _sha256_of(dst, stop) == _sha256_of(src, stop))
+
+
 def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = None, cancelled: Callable[[], bool] | None = None,
          configs: list[Path] | None = None, now: Callable[[], float] = time.time) -> dict:
     """Move the model files from ``old`` to ``new``. Returns the summary; raises MoveError (nothing lost) or Stopped.
@@ -392,12 +398,6 @@ def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = N
     total = sum(e.size for e in entries)
     if not p["choices"]["move"]["possible"] and entries:
         raise MoveError("disk_full", p["choices"]["move"]["reason"])
-    # unfinished copies of an earlier run are never trusted
-    for top in _item_dirs(new):
-        for root, _d, files in os.walk(top):
-            for name in files:
-                if name.endswith(".part"):
-                    _quiet_remove(Path(root) / name)
     same = p["same_drive"]
     todo = {e.group: [] for e in entries}
     for e in entries:
@@ -414,6 +414,7 @@ def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = N
         token = None
     state = {"state": "running", "from": str(old), "to": str(new), "started": now(), "bytes": total, "pid": os.getpid(), "token": token,
              "files": sorted({e.rel for e in entries} | set(before.get("files") or []))}
+    resuming = bool(before)
     _save_state(old, new, **state)
     done_bytes = 0
     files_moved = 0
@@ -448,11 +449,17 @@ def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = N
                 done_bytes += e.size
                 left[e.group] -= 1
             else:
+                try:
+                    resumed = os.path.lexists(dst)
+                    if resumed and not _duplicate(src, dst, stop):
+                        raise MoveError("io", f"A different file already exists at {dst}. Both files were kept.")
+                except OSError as err:
+                    raise MoveError("io", f"Strata could not compare {dst} with the original.", str(err)) from err
+                # Discard only the unfinished copy for this entry, never other downloads in the destination.
+                _quiet_remove(dst.with_name(dst.name + ".part"))
                 if same:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     try:
-                        if dst.exists():
-                            os.remove(dst)
                         os.replace(src, dst)
                     except OSError as err:
                         raise MoveError("io", f"Strata could not move {src.name}.", f"{type(err).__name__}: {err}") from err
@@ -464,34 +471,27 @@ def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = N
                         ino = (st.st_dev, st.st_ino) if st.st_nlink > 1 and st.st_ino else None
                     except OSError:
                         pass
-                    if ino and ino in seen_inodes and seen_inodes[ino].exists():
+                    if resumed:
+                        done_bytes += e.size
+                    elif ino and ino in seen_inodes and seen_inodes[ino].exists():
                         # the same file under two names (a shared pack): one copy, the second name links to it
                         try:
                             dst.parent.mkdir(parents=True, exist_ok=True)
-                            if dst.exists():
-                                os.remove(dst)
                             os.link(seen_inodes[ino], dst)
                         except OSError:
                             _copy_verified(src, dst, e.size, stop, lambda n: None)
                         done_bytes += e.size
                     else:
-                        resumed = False
-                        if dst.exists() and dst.stat().st_size == e.size:
-                            # a crash between the rename and the delete: the copy may be whole; prove it before the original goes
-                            resumed = _sha256_of(dst, stop) == _sha256_of(src, stop)
-                        if resumed:
-                            done_bytes += e.size
-                        else:
-                            def tick(n, group=e.group, rel=e.rel, idx=index):
-                                nonlocal done_bytes
-                                done_bytes += n
-                                progress(rel, group, idx)
-                            before = done_bytes
-                            try:
-                                _copy_verified(src, dst, e.size, stop, tick)
-                            except BaseException:
-                                done_bytes = before
-                                raise
+                        def tick(n, group=e.group, rel=e.rel, idx=index):
+                            nonlocal done_bytes
+                            done_bytes += n
+                            progress(rel, group, idx)
+                        before = done_bytes
+                        try:
+                            _copy_verified(src, dst, e.size, stop, tick)
+                        except BaseException:
+                            done_bytes = before
+                            raise
                     if ino:
                         seen_inodes[ino] = dst
                     try:
@@ -512,7 +512,7 @@ def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = N
     except Stopped:
         repoint()
         state.update(state="stopped")
-        if files_moved:
+        if files_moved or resuming:
             _save_state(old, new, **state)
         else:
             _clear_state(old, new)
@@ -522,7 +522,7 @@ def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = N
     except MoveError as err:
         repoint()
         state.update(state="failed", error=err.code)
-        if files_moved:
+        if files_moved or resuming:
             _save_state(old, new, **state)
         else:
             _clear_state(old, new)
@@ -534,7 +534,7 @@ def move(old: Path, new: Path, *, on_progress: Callable[[dict], None] | None = N
 def leave(old: Path, new: Path, *, configs: list[Path] | None = None) -> dict:
     """'Leave it': give up an unfinished move and keep the old folder as the complete one.
 
-    Only the files the move itself listed are touched.  A copy in the new folder whose original is still in the old one is removed; a file
+    Only the files the move itself listed are touched.  Only verified duplicates are removed from the new folder; a file
     that exists only in the new folder (its original went after a checked copy) is put back in the old folder, so nothing is lost.
     ``.part`` files are removed and the run configs point at the old folder again.  Returns ``{removed, restored, bytes_removed}``.
     """
@@ -549,7 +549,9 @@ def leave(old: Path, new: Path, *, configs: list[Path] | None = None) -> dict:
             continue
         try:
             size = dst.stat().st_size
-            if src.exists():
+            if os.path.lexists(src):
+                if not _duplicate(src, dst, lambda: False):
+                    continue
                 os.remove(dst)
                 removed += 1
                 bytes_removed += size
