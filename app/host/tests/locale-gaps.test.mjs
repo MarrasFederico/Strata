@@ -7,8 +7,12 @@ import { build } from 'esbuild';
 
 const languages = ['en', 'zh', 'ja', 'de', 'es', 'ru', 'pt', 'ko', 'fr', 'he'];
 const read = async name => JSON.parse(await readFile(`src/locales/${name}.json`, 'utf8'));
-const built = await build({ stdin: { contents: "export * from './src/lib/i18n';", resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'node', loader: { '.json': 'json' } });
-const { tr, setTranslationLanguage, loadCatalog } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+const contents = `
+  export * from './src/lib/i18n';
+  export { NEMOCHONK_GSQRCO_MODELS, nemochonkVersionHint } from './src/lib/nemochonk-catalog';
+`;
+const built = await build({ stdin: { contents, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'node', loader: { '.json': 'json' } });
+const { tr, setTranslationLanguage, loadCatalog, NEMOCHONK_GSQRCO_MODELS, nemochonkVersionHint } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
 for (const l of ['zh', 'ja', 'de', 'es', 'ru', 'pt', 'ko', 'fr', 'he']) await loadCatalog(l);  // the non-English catalogs load on first use (src/lib/i18n.ts loadCatalog); load them before the first tr()
 
 test('every tr("...") literal and every command hint has a key in the English catalog, so no language is stuck in English (#3479)', async () => {
@@ -63,4 +67,20 @@ test('the /plan, /research and /new hints and the four "Open ..." hints are tran
   assert.equal(tr('Open Skills'), '打开 技能');
   setTranslationLanguage('en');
   assert.equal(tr('Open Skills'), 'Open Skills');
+});
+
+test('NemoChonk GSQ-RCO version hints are translated and keep their quality and memory figures', () => {
+  const figures = text => text.replace(/(\d),(\d)/g, '$1.$2').match(/\d+(?:\.\d+)?/g)?.sort();
+  try {
+    for (const language of languages) {
+      if (language === 'en') continue;
+      setTranslationLanguage(language);
+      for (const model of NEMOCHONK_GSQRCO_MODELS) {
+        const hint = nemochonkVersionHint(model);
+        const translated = tr(hint);
+        assert.notEqual(translated, hint, `${language}: ${model}`);
+        assert.deepEqual(figures(translated), figures(hint), `${language}: ${model}`);
+      }
+    }
+  } finally { setTranslationLanguage('en'); }
 });
