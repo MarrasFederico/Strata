@@ -655,6 +655,23 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
     }
     S.st.t_draft += now_s() - td0;
     if ((int)chain.size() > budget - 1) chain.resize((size_t)std::max(0, budget - 1));  // no draft past the last token we may emit
+    // Diagnostic only, lookup without MTP. FIRST:K keeps at most K drafts at output FIRST, then
+    // suppresses further lookups for the rest of the answer. Trim before verification, never replay a
+    // committed window. FIRST uses the same zero-based output numbering as the trace below.
+    static const char* lookup_probe = std::getenv("NCX_SPEC_DEBUG") ? std::getenv("NCX_SPEC_DEBUG_LOOKUP") : nullptr;
+    if (lookup_probe && !have_mtp && src == 1 && !chain.empty()) {
+        const char* p = lookup_probe;
+        unsigned first = 0;
+        while (*p >= '0' && *p <= '9' && p - lookup_probe < 9) first = first * 10 + (*p++ - '0');
+        if (first && *p == ':' && p[1] >= '0' && p[1] <= '7' && !p[2] && S.st.emitted + 1 >= first) {
+            const size_t keep = S.st.emitted + 1 == first ? (size_t)(p[1] - '0') : 0;
+            if (chain.size() > keep) {
+                std::fprintf(stderr, "[ncx] lookup probe: out=%llu drafts=%d kept=%d\n",
+                             (unsigned long long)S.st.emitted + 1, (int)chain.size(), (int)keep);
+                chain.resize(keep);
+            }
+        }
+    }
     const int K = (int)chain.size();
     // verify window [y_cur, chain...]
     const double tv0 = now_s();
