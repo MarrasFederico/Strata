@@ -12,6 +12,7 @@ write made through the handle (a child's too) and puts it at the end of the file
 from __future__ import annotations
 
 import os
+import sys
 
 
 def open_append(path, encoding: str = "utf-8"):
@@ -20,8 +21,20 @@ def open_append(path, encoding: str = "utf-8"):
         return open(path, "a", encoding=encoding)
     try:
         return _open_append_windows(os.fspath(path), encoding)
-    except OSError:
-        return open(path, "a", encoding=encoding)          # the old behaviour: never fail a start over the log's open mode
+    except OSError as first:
+        try:
+            return open(path, "a", encoding=encoding)
+        except PermissionError:
+            if getattr(first, "winerror", None) != 32:  # ERROR_SHARING_VIOLATION
+                raise
+            # A launcher may already hold this path. Children still need their own closable stderr.
+            if sys.stderr is not None:
+                try:
+                    print(f"[strata] log {path!s} is locked, discarding child output. "
+                          "Redirect the launcher's console to a different file.", file=sys.stderr, flush=True)
+                except (OSError, ValueError):
+                    pass
+            return open(os.devnull, "a", encoding=encoding)
 
 
 class _AppendLog:

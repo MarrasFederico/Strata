@@ -1,6 +1,8 @@
 """#5175: the engine's, the image encoder's and the image generator's lines all stay in the one server log on Windows."""
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -40,6 +42,35 @@ class SharedLog(unittest.TestCase):
             engine.close()
         self.assertEqual(self.log.read_text(encoding="utf-8").splitlines(),
                          ["previous session", "engine started", "engine 1", "reader A", "engine 2", "reader B", "engine 3"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing violation")
+    def test_locked_log_does_not_prevent_a_child_start(self):
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        lock = kernel.CreateFileW(str(self.log), 0x80000000, 0, None, 3, 0x80, None)
+        if lock in (None, wintypes.HANDLE(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            warning = io.StringIO()
+            with contextlib.redirect_stderr(warning), appendlog.open_append(self.log) as log:
+                self.assertEqual(log.name, os.devnull)
+                child(log, "reader started\n")
+            self.assertIn("locked", warning.getvalue())
+        finally:
+            kernel.CloseHandle(lock)
+        with appendlog.open_append(self.log) as log:
+            child(log, "engine restarted\n")
+        self.assertEqual(self.log.read_text(encoding="utf-8"), "previous session\nengine restarted\n")
+
+    def test_a_missing_log_directory_is_still_an_error(self):
+        with self.assertRaises(FileNotFoundError):
+            appendlog.open_append(self.log.parent / "missing" / "log")
 
     def test_the_file_is_created_when_it_is_not_there(self):
         fresh = Path(self.temp.name) / "new.log"
