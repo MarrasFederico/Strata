@@ -2896,7 +2896,7 @@ def expected_files(S, family: str, model: str, models_dir: Path, vision: bool, n
         if family in (getattr(S, "DSV41_FAMILIES", None) or {}):        # DeepSeek-V4.1-Flash-1214: all 5 model shards + Engram IQ4_NL + DSpark-3 + optional mmproj
             from strata_control import dsv41_family
             folder = Path(models_dir) / dsv41_family.FAMILY
-            for name in dsv41_family.files_of(model, vision=bool(vision), dspark=True, engram="iq4_nl"):
+            for name in names or dsv41_family.files_of(model, vision=bool(vision), dspark=True, engram="iq4_nl"):
                 out.append({"path": str(folder / name), "bytes": dsv41_family.size_of(name), "role": "vision" if name == dsv41_family.MMPROJ_FILE else "model"})
             return out
         if family in (getattr(S, "LING32_FAMILIES", None) or {}):       # Ling-3.2-Air: the one file in one folder (the Vision shard only when wanted)
@@ -2954,11 +2954,11 @@ def expected_files(S, family: str, model: str, models_dir: Path, vision: bool, n
     return out
 
 
-def files_here(S, family: str, model: str, models_dir: Path, vision: bool, backend=None) -> dict | None:
+def files_here(S, family: str, model: str, models_dir: Path, vision: bool, backend=None, names=None) -> dict | None:
     """What of an install's files is already on this computer, from the pinned sizes setup checks them against (setup.fam_pin; the picture reader's pin):
     {"complete": every file is there whole (no .part, the pinned size), "left_gb": what is still to download, "total_gb"}.  "complete" is the cheap size check;
     setup still hashes the files before it counts them (the check the app calls "checking files").  None when the files or their sizes cannot be named."""
-    files = expected_files(S, family, model, models_dir, vision, backend=backend)
+    files = expected_files(S, family, model, models_dir, vision, names=names, backend=backend)
     if not files:
         return None
     fam = getattr(S, "FAMILIES", {}).get(family) or {}
@@ -3997,11 +3997,27 @@ class Tools:
                 if found_base is not None and found_rem is not None:
                     md = {**md, "download_gb": found_rem if vision != "no" else 0.0}      # (found_rem counts the picture reader the files are missing; with pictures off nothing is left)
         qwen4_base = found_base
-        partly = (have_dir.is_dir() and any(have_dir.glob("*.gguf*"))) or bool(gguf_dir) \
-            or (ready_dir is not None and ready_dir.is_dir() and any(ready_dir.glob("*.gguf*")))   # a local folder: nothing to download
-        repack_gb = 0 if (md.get("hy4") or md.get("inkling") or md.get("ling32") or md.get("nemochonk") or md.get("qwen4") or md.get("glimmer")) else (s.mac().repacked_gb(model) if mac and s.mac() else 0)
-        vision_extra = 0 if (md.get("hy4") or md.get("inkling") or md.get("ling32") or md.get("nemochonk") or md.get("qwen4") or md.get("glimmer")) else (1 if vision in ("yes", "gpu", "cpu") else 0)
-        need = (8 if partly else md["download_gb"] + 8) + vision_extra + repack_gb       # a Mac repacks Unsloth's shards into one file for the GPU (mac_fit.repacked_gb)
+        here = None
+        install_names = md.get("qwen4_names")
+        if md.get("dsv41"):
+            from strata_control import dsv41_family
+            # One folder for all builds. A shard on disk does not mean the rest of the download fits (#12131).
+            have_dir = (found_base or target / "models") / dsv41_family.FAMILY
+            install_names = dsv41_family.files_of(model, vision=vision != "no", dspark=mtp != "off")
+            partly = bool(gguf_dir) or any((have_dir / (name + suffix)).is_file() for name in install_names for suffix in ("", ".part"))
+            if gguf_dir:
+                md = {**md, "download_gb": 0.0}
+            else:
+                here = files_here(s.setup_module(), family, model, have_dir.parent, vision != "no", names=install_names)
+                if here:
+                    md = {**md, "download_gb": here["left_gb"]}
+            need = md["download_gb"] + 8      # the list already includes the picture reader when requested
+        else:
+            partly = (have_dir.is_dir() and any(have_dir.glob("*.gguf*"))) or bool(gguf_dir) \
+                or (ready_dir is not None and ready_dir.is_dir() and any(ready_dir.glob("*.gguf*")))   # a local folder: nothing to download
+            repack_gb = 0 if (md.get("hy4") or md.get("inkling") or md.get("ling32") or md.get("nemochonk") or md.get("qwen4") or md.get("glimmer")) else (s.mac().repacked_gb(model) if mac and s.mac() else 0)
+            vision_extra = 0 if (md.get("hy4") or md.get("inkling") or md.get("ling32") or md.get("nemochonk") or md.get("qwen4") or md.get("glimmer")) else (1 if vision in ("yes", "gpu", "cpu") else 0)
+            need = (8 if partly else md["download_gb"] + 8) + vision_extra + repack_gb       # a Mac repacks Unsloth's shards into one file for the GPU (mac_fit.repacked_gb)
         free = s.disk_free(target)
         short = None
         if free is not None and free < need:
@@ -4108,15 +4124,14 @@ class Tools:
                 row = s.inkling_fit_row(model, ram, s.engine_gpus(hw))
                 fit = None if row is None else ("may run slower" if row["mode"] == "cross_tier_ssd" else "fits")
         installed = (s.root / f"strata-{(run_id or tag).lower()}.json").exists()      # a custom build has its own run config
-        here = None                                   # the page's "already on this computer": the files whole, by the pinned sizes (a local folder: not asked)
-        if not gguf_dir and not arc and s.setup_module() is not None:
+        if not md.get("dsv41") and not gguf_dir and not arc and s.setup_module() is not None:
             try:
                 here = files_here(s.setup_module(), family, model, target / "models", vision in ("yes", "gpu", "cpu"), backend=s.qwen4_backend(s.engine_gpus(hw)) if md.get("qwen4") else None)
             except Exception:                           # noqa: BLE001 - a hint for the page: never break the plan
                 here = None
         download_gb = 0.0 if gguf_dir and family == "qwen36" else md["download_gb"]
         plan = {"title": f"{families[family]['title']} {model}", "family": family, "model": model,
-                "context": context, "images": vision or "no", "download_gb": download_gb, "install_names": md.get("qwen4_names"), "ple": ple,
+                "context": context, "images": vision or "no", "download_gb": download_gb, "install_names": install_names, "ple": ple,
                 "qwen4_backend": s.qwen4_backend(s.engine_gpus(hw)) if md.get("qwen4") else None,
                 "partly_downloaded": partly, "files_complete": here["complete"] if here else None,
                 "download_left_gb": here["left_gb"] if here else None, "ram": fit, "data_folder": str(target), "model_folder": str(have_dir),

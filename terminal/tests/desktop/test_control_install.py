@@ -281,6 +281,44 @@ class InstallerServerTests(unittest.TestCase):
         # a resumed install counts what is already on disk
         self.assertGreater(self.mcp.combined_progress(dict(step5), job)["download"]["done_gb"], 0)
 
+    def test_deepseek_retry_needs_only_missing_files_and_working_room(self):
+        from strata_control import dsv41_family as ds
+        s = self.mcp.Strata(self.root, ROOT)
+        s.hardware = lambda fresh=False: {"ram_gb": 96, "gpus": [{"index": 0, "vendor": "nvidia", "vram_gb": 16}]}
+        s.data_dir = lambda: self.root
+        s.disk_free = lambda p: 200.0
+        tools = self.mcp.Tools(s)
+        folder = self.root / "models" / ds.FAMILY
+        folder.mkdir(parents=True)
+        build = "GSQ-RCO-IQ1_S"
+        shards = ds.shards_of(build)
+
+        def plan(vision="yes", mtp=None):
+            return tools.install_plan(ds.FAMILY, build, 32768, vision, None, None, None, "cuda", None, None, None, mtp=mtp)[0]
+
+        with mock.patch.dict(os.environ, {"STRATA_DSV41_SHOW": "1"}):
+            self.assertTrue(plan()["disk_short"])
+            # Keep the catalogue figure, but shrink the first three size pins for the files on disk.
+            with mock.patch.object(s, "dsv41_size", return_value=s.dsv41_size(ds.FAMILY, build)), \
+                    mock.patch.dict(ds.FILE_BYTES, {name: 10 for name in shards[:3]}):
+                for name in shards[:3]:
+                    (folder / name).write_bytes(b"x" * 10)
+                (folder / (shards[3] + ".part")).write_bytes(b"x")
+                retry = plan()
+                remaining = round(sum(ds.size_of(name) for name in ds.files_of(build) if name not in shards[:3]) / 1e9, 1)
+                self.assertEqual(retry["download_left_gb"], remaining)
+                self.assertEqual(retry["disk_needed_gb"], round(remaining + 8))
+                self.assertIsNone(retry["disk_short"])
+                self.assertTrue(retry["partly_downloaded"])
+                self.assertFalse(retry["files_complete"])
+                self.assertEqual(Path(retry["model_folder"]), folder)
+                s.disk_free = lambda p: 100.0
+                self.assertTrue(plan()["disk_short"])
+                minimal = plan("no", "off")
+                wanted = ds.files_of(build, vision=False, dspark=False)
+                self.assertEqual(minimal["install_names"], wanted)
+                self.assertEqual(minimal["disk_needed_gb"], round(sum(ds.size_of(n) for n in wanted[3:]) / 1e9 + 8))
+
     def test_files_here_says_complete_only_for_every_file_whole_at_its_pinned_size(self):
         """The app's first run showed "111.3 GB to download" for files that were already in the model folder. The plan now says whether they are all there whole
         (files_complete) and what is still to fetch (download_left_gb), from the pinned sizes: a file of another size, a .part or a missing file is not whole."""
