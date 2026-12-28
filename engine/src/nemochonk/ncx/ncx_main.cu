@@ -6020,7 +6020,17 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "[ncx] serve: auto conversation cache = %d MiB (free RAM %.1f GiB%s)\n",
                              conv_cache_mib_arg, avail_b / 1073741824.0, e.arch.integrated ? ", UMA" : "");
         }
-        std::fprintf(stderr, "[ncx] serve: speculative decode %s (experts in VRAM %.0f%%, expected hit mass %.0f%%)\n", g_serve_spec ? "on" : "off", 100.0 * covered, 100.0 * covered_hit);
+        // Startup eligibility only. The request, remaining context and adaptive policy decide what actually drafts.
+        const int window = std::min(e.acfg.spec_max_t, e.Tmax);
+        const bool lookup = g_serve_spec && window > 1;
+        const bool peer_shrunk = e.peer_pool && (size_t)e.tier.nhot_active * 4 < local_total;
+        const bool dmtp = lookup && e.mtp.loaded && e.acfg.spec_mtp && !peer_shrunk;
+        const int depth = dmtp ? std::min(e.acfg.mtp_max_depth, window - 1) : 0;
+        std::fprintf(stderr, "[ncx] serve: speculative decode %s (experts in VRAM %.0f%%, expected hit mass %.0f%%)"
+                             " startup eligibility: lookup=%s sampled=%s DMTP-5: loaded=%s eligible=%s depth cap=%d\n",
+                     g_serve_spec ? "on" : "off", 100.0 * covered, 100.0 * covered_hit,
+                     lookup ? "yes" : "no", lookup && e.acfg.spec_sampled ? "yes" : "no",
+                     e.mtp.loaded ? "yes" : "no", dmtp ? "yes" : "no", depth);
         return run_serve_ncx(e, tmax, prefix_cache_arg != 0, max_ckpts_arg, vision_pack.empty() ? nullptr : &vision_enc,
                              conv_cache_mib_arg, conv_cache_slots_arg, conv_cache_min_tokens_arg);
     }
