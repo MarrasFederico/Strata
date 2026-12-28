@@ -42,6 +42,17 @@ class Roles(unittest.TestCase):
             self.assertEqual(gpu_list({**cfg, **change}), [1, 0], change)
         self.assertEqual(child_env({**cfg, "gpu": [1]})["CUDA_VISIBLE_DEVICES"], "1")
 
+    def test_ncx_gsq_two_gpu_requests_keep_both_devices(self):
+        from serve import nemochonk_kind
+        cfg = {"arch": "nemochonk", "args": ["--model", "NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf"],
+               "gpu_roles": {"0": "helper", "1": "main"}, "gpu": [0, 1], "gpu_order": "as_given"}
+        self.assertEqual(child_env(cfg)["CUDA_VISIBLE_DEVICES"], "1")
+        for options in (["--gpus", "2"], ["--gpu-ids", "0,1"]):
+            with self.subTest(options=options):
+                pair = {**cfg, "user_args": options}
+                self.assertEqual(child_env(pair)["CUDA_VISIBLE_DEVICES"], "0,1")
+                self.assertEqual(nemochonk_kind._gpu_indices(pair), [0, 1])
+
     def test_one_card_on(self):
         cfg = {"gpu_roles": {"0": "off", "1": "main"}, "gpu": 1, "gpu_order": "as_given", "args": []}
         self.assertEqual(gpu_list(cfg), [1])

@@ -344,6 +344,9 @@ def single_card_main(cfg: dict) -> int | None:
     args = user_args.merge(cfg.get("args"), user_args.capture(cfg))
     if "--peer-device" in args or "--peer-auto" in args or not _is_ncx_model(_flag_value(args, "--model") or ""):
         return None
+    # NCX also accepts a two-card request without an explicit peer flag.
+    if _flag_value(args, "--gpus") not in (None, "1") or "," in (_flag_value(args, "--gpu-ids") or ""):
+        return None
     return next((i for i, role in roles.items() if role == "main"), None)
 
 
