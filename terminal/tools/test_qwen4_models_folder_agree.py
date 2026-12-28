@@ -137,6 +137,31 @@ class EveryFamily(unittest.TestCase):
             return {"complete": True, "left_gb": 1.5 if vision else 0.0} if Path(base) == Path(lib) else None
         return fake
 
+    def test_download_checks_the_models_volume_and_keeps_room_for_setup_on_data(self):
+        with Case() as c:
+            models = c.data / "models"
+            models.mkdir()
+            real_stat = os.stat
+
+            def separate(path, *args, **kwargs):
+                st = real_stat(path, *args, **kwargs)
+                if path == models:
+                    return os.stat_result((st.st_mode, st.st_ino, st.st_dev + 1, *tuple(st)[3:]))
+                return st
+
+            def plan(data_free, model_free):
+                c.s.disk_free = lambda p: model_free if p == models else data_free
+                return M.Tools(c.s).install_plan("qwen", "Q2_0", None, "no", None, None, None, None, "auto", None, str(c.data))[0]
+
+            with mock.patch.object(c.s, "hardware", return_value=hardware()), mock.patch.object(os, "stat", separate):
+                self.assertIsNone(plan(12, 200)["disk_short"])
+                full = plan(200, 12)
+                self.assertEqual(full["disk_free_gb"], 12)
+                self.assertIn(str(models), full["disk_short"])
+                self.assertEqual(plan(3, 200)["disk_needed_gb"], 8)
+            with mock.patch.object(c.s, "hardware", return_value=hardware()):
+                self.assertIsNotNone(plan(12, 12)["disk_short"])
+
     def test_flash_next_in_the_models_folder_is_found_and_given_to_setup(self):
         with Case() as c:
             S = c.s.setup_module()

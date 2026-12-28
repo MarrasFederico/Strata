@@ -4003,10 +4003,25 @@ class Tools:
         vision_extra = 0 if (md.get("hy4") or md.get("inkling") or md.get("ling32") or md.get("nemochonk") or md.get("qwen4") or md.get("glimmer")) else (1 if vision in ("yes", "gpu", "cpu") else 0)
         need = (8 if partly else md["download_gb"] + 8) + vision_extra + repack_gb       # a Mac repacks Unsloth's shards into one file for the GPU (mac_fit.repacked_gb)
         free = s.disk_free(target)
+        check_at = target
+        # The models folder can be a mount or a link to another drive. Only the download goes there;
+        # the setup allowance and the Mac's repacked file still need room on the data drive.
+        if not partly and md["download_gb"]:
+            models_dir = found_base or target / "models"
+            try:
+                separate = models_dir.stat().st_dev != target.stat().st_dev
+            except OSError:
+                separate = False        # the usual first install: setup has yet to make the folder
+            if separate:
+                need = 8 + repack_gb
+                if free is None or free >= need:
+                    check_at = models_dir
+                    free = s.disk_free(check_at)
+                    need = md["download_gb"] + vision_extra
         short = None
         if free is not None and free < need:
             example = "D:\\Strata-data" if WIN else "/mnt/big/Strata-data"      # a path of this OS (QA34-MAC-01: a Mac was told D:\Strata-data)
-            short = (f"not enough free disk space for {model}: about {need:.0f} GB needed at {target}, "
+            short = (f"not enough free disk space for {model}: about {need:.0f} GB needed at {check_at}, "
                      f"{free:.0f} GB free; free some space or choose data_dir on a bigger drive (e.g. {example})")
         args = ["--yes", "--no-start", "--family", family, "--model", model]
         if not (md.get("gguf") and not context_asked):          # a Hy4-Flash GGUF build with no context asked for: the engine's own fit picks 128K or the largest step the card holds
