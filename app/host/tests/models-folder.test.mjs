@@ -9,7 +9,7 @@ import { createNativeControl } from '../server/native-control.mjs';
 import { createControl } from '../server/control-runtime.mjs';
 
 /** The host in the packaged app with a stand-in for Strata Control: the move itself is Control's (tests/terminal/test_models_move.py). */
-function fixture(t, { plan = {}, move = null, unfinished = null } = {}) {
+function fixture(t, { defaultLibrary = false, plan = {}, move = null, unfinished = null } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'strata-mfolder-')));
   const install = join(root, 'install'), data = join(root, 'host'), oldFolder = join(root, 'old'), newFolder = join(root, 'new');
   for (const d of [install, data, oldFolder, newFolder]) mkdirSync(d, { recursive: true });
@@ -45,14 +45,17 @@ function fixture(t, { plan = {}, move = null, unfinished = null } = {}) {
     async stop() { return { ok: true }; },
   };
   const spawnProcess = () => { throw new Error('the host starts no process here'); };
-  const native = createNativeControl({ control, directory: data, spawnProcess, fetcher: async () => Response.json({}), requests: () => [] });
+  const library = join(oldFolder, 'Models');
+  const native = createNativeControl({ control, directory: data,
+    modelsDirectory: () => defaultLibrary ? library : oldFolder,
+    nativeDataDirectory: path => path === library ? oldFolder : path, spawnProcess, fetcher: async () => Response.json({}), requests: () => [] });
   t.after(() => {
     for (const [key, name] of [['install', 'STRATA_INSTALL_DIR'], ['terminal', 'STRATA_TERMINAL_SETTINGS_FILE'], ['settings', 'STRATA_SETTINGS_FILE'], ['comp', 'STRATA_COMPONENTS_DIR']]) {
       if (earlier[key] === undefined) delete process.env[name]; else process.env[name] = earlier[key];
     }
     rmSync(root, { recursive: true, force: true });
   });
-  native.setDownloadDirectory(oldFolder);
+  if (!defaultLibrary) native.setDownloadDirectory(oldFolder);
   return { native, control, calls, root, install, oldFolder, newFolder, terminalFile: process.env.STRATA_TERMINAL_SETTINGS_FILE };
 }
 const finish = async (native, id) => { for (let i = 0; i < 400; i++) { const job = native.state().jobs.find(j => j.id === id); if (job.state !== 'running') return job; await new Promise(r => setTimeout(r, 10)); } throw new Error('job did not finish'); };
@@ -111,6 +114,22 @@ test('Start empty: the old models are no longer listed (their run configs are se
   assert.equal(existsSync(join(f.install, 'old-models', 'strata-gyro-s.json')), true);
   assert.equal(existsSync(join(f.install, 'strata-other.json')), true, 'a model elsewhere is not touched');
   assert.equal(existsSync(oldFile), true);
+  assert.equal(f.native.state().downloadDirectory, f.newFolder);
+});
+
+test('Start empty from the default Models library also sets aside the run pointing to its sibling packs folder', async t => {
+  const f = fixture(t, { defaultLibrary: true });
+  const pack = join(f.oldFolder, 'packs', 'iq3_s');
+  mkdirSync(pack, { recursive: true });
+  mkdirSync(join(f.oldFolder, 'Models'));
+  const config = 'strata-iq3_s.json';
+  writeFileSync(join(f.install, config), JSON.stringify({ args: ['--pack', pack] }));
+  assert.equal(f.native.state().downloadDirectory, join(f.oldFolder, 'Models'));
+  const result = await f.native.startModelsFolder({ folder: f.newFolder, choice: 'empty' });
+  assert.deepEqual(result.setAside, [config]);
+  assert.equal(existsSync(join(f.install, config)), false);
+  assert.equal(existsSync(join(f.install, 'old-models', config)), true);
+  assert.equal(existsSync(pack), true);
   assert.equal(f.native.state().downloadDirectory, f.newFolder);
 });
 

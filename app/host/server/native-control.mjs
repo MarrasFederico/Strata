@@ -1593,7 +1593,8 @@ return {summary:result.summary??(customRow?'Removed from Strata. Your model file
   const old=plan.current,target=plan.folder;
   if(choice!=='move'){
    makeFolder(target);
-   const aside=choice==='empty'?setAsideConfigs(old):[];
+   // A default library names the Models subfolder. Its run configs can point to packs or mtp beside it.
+   const aside=choice==='empty'?setAsideConfigs(nativeDataDirectory(old)):[];
    setDownloadDirectory(target);lastRead=0;await refresh(true);
    return {done:true,choice,folder:target,oldFolder:old,setAside:aside};
   }
