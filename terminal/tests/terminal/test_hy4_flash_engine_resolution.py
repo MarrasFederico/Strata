@@ -39,6 +39,19 @@ def test_a_visual_studio_release_folder_is_searched(tmp_path):
     assert hy4_flash.find_engine(S.LaunchSettings(), src) == exe.resolve()
 
 
+@pytest.mark.parametrize("release", [False, True])
+def test_dual_build_finds_the_gguf_sibling(tmp_path, release):
+    src = tmp_path / "repo" / "terminal"
+    folder = src.parent / "engine/build"
+    if release:
+        folder /= "Release"
+    suffix = ".exe" if os.name == "nt" else ""
+    legacy = make_exe(folder / f"strata-hy4{suffix}", False)
+    gguf = make_exe(folder / f"strata-hy4-gguf{suffix}", True)
+    assert hy4_flash.find_engine(S.LaunchSettings(), src) == gguf.resolve()
+    assert hy4_flash.find_engine(S.LaunchSettings(engine_path=str(legacy)), src) == legacy.resolve()
+
+
 def test_the_installed_engine_is_used_when_there_is_no_source_build(tmp_path, monkeypatch):
     installed = make_exe(tmp_path / "components" / "engine" / "0.1.71-x-cuda" / EXE_NAME, True)
     monkeypatch.setattr(hy4_flash, "installed_engine", lambda: installed)

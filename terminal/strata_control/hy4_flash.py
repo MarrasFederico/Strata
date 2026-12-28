@@ -558,7 +558,10 @@ def _metal_defaults(s, src: Path | None) -> None:
 
 def _source_builds(src: Path) -> list[Path]:
     """The engine programs a source checkout may hold (the names carry .exe on Windows, and a Visual Studio build sits in Release/)."""
-    names = ("strata-hy4.exe", "strata-hy4", "strata.exe", "strata") if os.name == "nt" else ("strata-hy4", "strata")
+    # When both Hy4 engines are built, strata-hy4 reads .strata and the GGUF engine gets its own name.
+    names = ("strata-hy4", "strata-hy4-gguf", "strata")
+    if os.name == "nt":
+        names = tuple(file for name in names for file in (name + ".exe", name))
     folders = (src.parent / "engine/build", src.parent / "build", src / "build", src / "build/Release",
                src.parent / "engine/build/Release", src / "build-4090", src / "build-local-h20")
     return [folder / name for folder in folders for name in names]
