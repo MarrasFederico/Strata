@@ -9,10 +9,17 @@ conversations at the same time instead of waiting for each other.
 
 It is opt-in and changes nothing when the options are absent (#465; the engine part is PR #559).
 
-**If your agent or app sends small side requests between turns (titles, summaries, suggestions), start the engine with `--parallel 2`
-(`"parallel": 2`) so the chat stays cached.** With one slot such a request replaces the cached conversation and the next turn reads the
-whole history again; the second slot holds the side request instead. On Inkling-2-Mini it costs about 164 MiB of video memory (measured at 64K
-context on an RTX PRO 5000; the slot's fixed state is the same size on a 12 GB card). The default stays one slot.
+**For side requests between turns, check how your engine reuses slots.** On Inkling-2-Mini, start with
+`--parallel 2` (`"parallel": 2`) so a title, summary or suggestion can use the second slot while the chat stays cached.
+With one slot the side request replaces the cached conversation and the next turn reads the whole history again.
+The second slot costs about 164 MiB of video memory on Inkling-2-Mini (measured at 64K context on an RTX PRO 5000,
+with the same fixed state size on a 12 GB card). The default stays one slot.
+
+On **Muse-Glimmer with CUDA**, two slots let requests decode together. A finished batch request releases its
+slot's pages and token history. Even an exact continuation in the same slot can read the entire prompt again.
+Moving a running solo request into a batch can also repeat the prompt read. In the engine protocol, check the
+ninth field of the `DONE` line at `BGEN` admission for the number of tokens reused
+([#12155](https://github.com/Niko1221/Strata/issues/12155)).
 
 **Two long conversations at once (Inkling-2-Mini, `--parallel 2`, #7226).** An agent client that alternates its main conversation with a large
 request of its own (Claude Code's auto mode sends a safety check between two steps) used to evict each chat from slot 0 on every request, so every
