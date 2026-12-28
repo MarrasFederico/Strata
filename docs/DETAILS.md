@@ -410,6 +410,16 @@ slots (a fixed `--expert-cache N`; the start prints the count), and leave the
 [on by default](#on-by-default) where it applies and can change an answer slightly. `--pcie-frac 0` costs decode speed, so
 keep it for A/B runs.
 
+**Comparing first-token logits.** Set `STRATA_DUMP_FIRST_LOGITS=first.bin` to save a row of 32-bit floats. The value
+is a file path. Leave the variable unset to turn the dump off. The generator writes `first.bin`. On NVIDIA and AMD
+the Qwen4 server numbers the files from zero, starting with `first.bin.0`. Use a fresh path for each start to avoid
+overwriting the previous run.
+
+Copying and writing the logits takes time. With adaptive expert placement, that can change which transfers have
+finished by the next window. Even at temperature zero, later tokens can differ. To compare traces, enable the dump
+on both runs, send the same prompt after a fresh start and fix the expert placement as described above. Compare
+the saved rows separately from the answers.
+
 ---
 
 ## Sharing the GPU with other programs (optional)

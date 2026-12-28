@@ -93,6 +93,14 @@ class SettingsRegister(unittest.TestCase):
         self.assertEqual(found["STRATA_KQP_B70"]["status"], "rollback")                     # X5: the Control's default is on (Windows, kqp_fix packages); =0 turns it off
         self.assertEqual(found["STRATA_KQP_B70_EXACT"]["status"], "opt-in")
 
+    def test_first_logits_dump_takes_a_path(self):
+        name = "STRATA_DUMP_FIRST_LOGITS"
+        reads, _ = sr.scan_engine()
+        entry = next(e for e in self.entries if e["name"] == name)
+        self.assertEqual(sr._merge_parse(reads[name]), ("string", None, None))
+        self.assertEqual(entry["parse"], "string")
+        self.assertIn(f"| `{name}` | text |", sr.render_page([entry]))
+
     def test_green_context_numbers(self):
         reads, _ = sr.scan_engine()
         for name, default in (("STRATA_GREEN_PREFILL_SMS", "0"), ("STRATA_GREEN_PREFILL_MIN_TOKENS", "512")):
