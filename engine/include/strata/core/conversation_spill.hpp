@@ -954,7 +954,7 @@ class BackgroundWriter {
 public:
     struct Done {
         Item item;
-        uint64_t serial = 0;   // its SSD entry; 0: the write failed (the image is all there is)
+        uint64_t serial = 0;   // its SSD entry; 0: unwritten or failed (the image is all there is)
     };
     /// `on_start`: runs first on the writer thread (the serve loop lowers its priority there: spill_detail::lower_thread_priority)
     explicit BackgroundWriter(std::function<uint64_t(const Item&)> write, std::function<void()> on_start = {})
@@ -996,6 +996,37 @@ public:
         std::unique_lock<std::mutex> lk(mu_);
         cv_.wait(lk, [&] { return !done_.empty() || (queue_.empty() && !busy_) || stop_; });
         return !done_.empty();
+    }
+    /// Take the best held image strictly above floor. A tie goes to the oldest write. Like for_each_held,
+    /// score reads immutable data under the lock. Notify the caller before waiting on a matching write.
+    template <class Score>
+    std::optional<Done> take_best(int64_t floor, Score score, std::function<void()> on_wait = {}) {
+        std::unique_lock<std::mutex> lk(mu_);
+        while (!stop_) {
+            int64_t best = floor;
+            auto at = done_.end();
+            for (auto it = done_.begin(); it != done_.end(); ++it) {
+                const int64_t n = score(it->item);
+                if (n > best) { best = n; at = it; }
+            }
+            const int64_t writing = inflight_ ? score(*inflight_) : floor;
+            if (!queue_.empty() && score(queue_.front()) > std::max(best, writing)) {
+                Done out{std::move(queue_.front()), 0};   // still queued: return it unwritten
+                queue_.pop_front();
+                cv_.notify_all();   // a push waiting for room
+                return out;
+            }
+            if (writing > best) {
+                if (on_wait) on_wait();
+                cv_.wait(lk);   // recheck: the writer can already have started the next image
+                continue;
+            }
+            if (at == done_.end()) return std::nullopt;
+            Done out = std::move(*at);
+            done_.erase(at);
+            return out;
+        }
+        return std::nullopt;
     }
     /// the written ones, to free or reuse on this thread
     std::vector<Done> take_done() {

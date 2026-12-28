@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <string>
 
 using namespace strata::core;
@@ -558,6 +559,63 @@ int main() {
         }   // the destructor: 7 finishes, 9 is not written (queued at the end)
         check(written == std::vector<int>({7}) || written == std::vector<int>({7, 9}),
               "the destructor finishes the write in flight and does not hang");
+        {   // #6726: resuming the first image does not wait for the next write
+            Gate first, second;
+            BackgroundWriter<int> w([&](const int& item) -> uint64_t {
+                (item == 1 ? first : second).enter();
+                return (uint64_t) item * 10;
+            });
+            w.push(1);
+            first.wait_entered(1);
+            w.push(2);
+            std::promise<void> waiting;
+            auto ready = waiting.get_future();
+            auto restored = std::async(std::launch::async, [&] {
+                bool started = false;
+                return w.take_best(0, [](int item) { return item == 1 ? 1 : 0; }, [&] {
+                    if (!started) { started = true; waiting.set_value(); }
+                });
+            });
+            check(ready.wait_for(2s) == std::future_status::ready, "the matching write is in flight");
+            first.release();
+            second.wait_entered(1);
+            check(restored.wait_for(2s) == std::future_status::ready, "the first match returns during the next write");
+            second.release();
+            const auto back = restored.get();
+            w.wait_idle();
+            const auto done = w.take_done();
+            check(back && back->item == 1 && back->serial == 10, "the first match keeps its written serial");
+            check(done.size() == 1 && done[0].item == 2 && done[0].serial == 20, "the other image finishes normally");
+        }
+        {   // a queued match can be taken from RAM before the write even starts
+            Gate first;
+            BackgroundWriter<int> w([&](const int& item) -> uint64_t { first.enter(); return (uint64_t) item * 10; });
+            w.push(1);
+            first.wait_entered(1);
+            w.push(2);
+            auto restored = std::async(std::launch::async, [&] {
+                return w.take_best(0, [](int item) { return item == 2 ? 1 : 0; });
+            });
+            check(restored.wait_for(2s) == std::future_status::ready, "the queued match returns during the first write");
+            first.release();
+            const auto back = restored.get();
+            w.wait_idle();
+            const auto done = w.take_done();
+            check(back && back->item == 2 && back->serial == 0, "the queued match is unwritten");
+            check(done.size() == 1 && done[0].item == 1 && done[0].serial == 10, "only the other image is written");
+        }
+        {   // the oldest completed image wins a tie, even after a failed write
+            BackgroundWriter<int> w([](const int& v) -> uint64_t { return v == 1 ? 0 : 20; });
+            w.push(1);
+            w.push(2);
+            w.wait_idle();
+            auto score = [](int) { return 3; };
+            check(!w.take_best(3, score), "a held image must beat the RAM match");
+            const auto back = w.take_best(2, score);
+            check(back && back->item == 1 && back->serial == 0, "the failed write is still usable in RAM");
+            const auto done = w.take_done();
+            check(done.size() == 1 && done[0].item == 2 && done[0].serial == 20, "a tied write stays available");
+        }
         {   // #9664: wait_done returns once one image is written, not when the writer is idle
             Gate g3, g4;
             BackgroundWriter<int> w([&](const int& v) -> uint64_t { (v == 1 ? g3 : g4).enter(); return 1; });
