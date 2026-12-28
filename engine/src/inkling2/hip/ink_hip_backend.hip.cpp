@@ -35,6 +35,7 @@
 #include "strata/platform/vram_guard_driver.hpp"
 #if defined(__linux__)
 #include "strata/platform/numa_balancing.hpp"
+#include "ink_hip_vram.hpp"
 #endif
 
 #include <algorithm>
@@ -62,6 +63,9 @@ struct DeviceMemoryInfo {
     AmdGen gen = AmdGen::Unknown;
     int cu_count = 0;
     bool is_uma = false;
+#if defined(__linux__)
+    ink_hip::AmdgpuVram vram;
+#endif
     uint64_t carveout_free_bytes = 0;
     uint64_t carveout_total_bytes = 0;
     uint64_t effective_free_bytes = 0;
@@ -78,6 +82,11 @@ static DeviceMemoryInfo query_device_memory(int gpu_index) noexcept {
         info.gen = classify_amd_gen(dp.gcnArchName);
         info.cu_count = dp.multiProcessorCount;
         info.is_uma = (dp.integrated != 0) || is_known_amd_igpu_arch(dp.gcnArchName);
+#if defined(__linux__)
+        char bus[32]{};
+        if (!info.is_uma && hipDeviceGetPCIBusId(bus, sizeof(bus), gpu_index) == hipSuccess)
+            info.vram.bind(bus);
+#endif
     }
     size_t fr = 0, tot = 0;
     if (hipMemGetInfo(&fr, &tot) == hipSuccess) {
@@ -14751,6 +14760,19 @@ private:
         }
     }
 
+    // On Linux HIP may report only this process's usage. Apply the same device-wide cap to the K/V
+    // floor and the spill arena as to the pressure guard. Never mix a peer's sample with the main card.
+    size_t elastic_free_bytes() const {
+        size_t fr = 0, total = 0;
+        if (hipMemGetInfo(&fr, &total) != hipSuccess) return 0;
+#if defined(__linux__)
+        int dev = -1;
+        if (mem_info_.vram.available() && hipGetDevice(&dev) == hipSuccess && dev == gpu0_id_)
+            return mem_info_.vram.limit(fr);
+#endif
+        return fr;
+    }
+
     // `n` chunks ready for the K/V: those already ready, then chunks of free memory above the floor, then the coldest experts. All or nothing is up to the
     // caller (a short count is left ready for the next try).
     bool kv_reserve_chunks(int64_t n, hipStream_t st, size_t headroom) {
@@ -14759,8 +14781,8 @@ private:
         if (gran == 0) return false;
         int64_t need = n - static_cast<int64_t>(kv_spare_.size());
         const size_t floor_b = std::max(kv_free_floor_bytes(), headroom);
-        size_t fr = 0, tot = 0;
-        if (hipMemGetInfo(&fr, &tot) == hipSuccess && fr > floor_b) {
+        const size_t fr = elastic_free_bytes();
+        if (fr > floor_b) {
             int64_t spare = static_cast<int64_t>((fr - floor_b) / gran);
             if (elastic_.active()) {
                 // the guard sees what the driver's number does not (other programs' memory on WDDM) and keeps its own low watermark
@@ -14817,8 +14839,7 @@ private:
             kv_full += static_cast<uint64_t>(p.vmm_max_pages) * per_page;
             kv_have += static_cast<uint64_t>(p.cap_pages) * per_page;
         }
-        size_t fr = 0, tot = 0;
-        (void)hipMemGetInfo(&fr, &tot);
+        const size_t fr = elastic_free_bytes();
         const uint64_t floor_b = kv_free_floor_bytes();
         const uint64_t free_above = fr > floor_b ? fr - floor_b : 0;
         const uint64_t deficit = kv_full > kv_have + free_above ? kv_full - kv_have - free_above : 0;
@@ -15027,6 +15048,18 @@ private:
     void elastic_guard_init() {
         if (!elastic_.active()) return;
         strata::platform::VramGuardConfig c = strata::platform::make_hip_config(gpu0_id_ >= 0 ? gpu0_id_ : 0);
+#if defined(__linux__)
+        if (mem_info_.vram.available()) {
+            c.driver_ctx = this;
+            c.driver_mem = [](void* ctx, size_t* fr, size_t* total) {
+                auto* backend = static_cast<HipBackend*>(ctx);
+                strata::platform::VramHipDev card{backend->gpu0_id_};
+                if (!strata::platform::vram_hip_mem(&card, fr, total)) return false;
+                *fr = backend->mem_info_.vram.limit(*fr);
+                return true;
+            };
+        }
+#endif
         c.chunk_bytes = strata::core::vmm_granularity();
         if (vram_guard_.init(c)) {
             std::fprintf(stderr, "[ink-hip] VRAM guard on: %s (low %llu MiB, target %llu MiB, high %llu MiB)\n", vram_guard_.status(),
