@@ -2102,6 +2102,19 @@ def _cpuid_avx2() -> bool:
         return False
 
 
+def nvidia_query_error():
+    """An empty GPU list can also mean the detailed query failed while a simpler one worked."""
+    message = "no NVIDIA GPU found by setup's detailed nvidia-smi query"
+    driver = engine_component.nvidia_driver_version()
+    major = driver_major({"driver": driver}) if driver else 0
+    if not major:
+        return message, "check that the NVIDIA driver is installed and nvidia-smi can list your card"
+    message += f" (reported driver {driver})"
+    if major < CUDA12_COMPAT_DRIVER:
+        return message, f"update the NVIDIA driver in this environment (setup requires driver {CUDA12_COMPAT_DRIVER} or newer for CUDA 12)"
+    return message, "check whether nvidia-smi can report the card's memory and compute capability"
+
+
 def gpus():
     """Every NVIDIA GPU, numbered as nvidia-smi numbers them (by PCI bus, the order the engine is told to use).
     Queries memory.free alongside memory.total (#6662) while tolerating 5-column test stubs."""
@@ -18051,9 +18064,8 @@ def main() -> int:
             say(line)
     else:
         if not found:
-            fail("no NVIDIA GPU found (nvidia-smi did not answer)",
-                 "install the NVIDIA driver from https://www.nvidia.com/drivers and restart the PC"
-                 + (f"; AMD ({', '.join(AMD_ARCHS)}): --backend hip" if amd else ""))
+            message, hint = nvidia_query_error()
+            fail(message, hint + (f"; AMD ({', '.join(AMD_ARCHS)}): --backend hip" if amd else ""))
         if len(found) > 1 or gpu_problem(found[0]) is not None:
             gpu_table(found)
         sel = choose_gpus(a, found)                    # asked when two or more cards can share the model

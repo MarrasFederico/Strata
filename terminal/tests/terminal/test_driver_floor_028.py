@@ -59,6 +59,25 @@ class DriverFloor(unittest.TestCase):
         self.assertEqual([DF.major(v) for v in ("576.02", "560", " 575.51 ", "", None, "x")], [576, 560, 575, 0, 0, 0])
 
 
+class NvidiaQueryError(unittest.TestCase):
+    def test_driver_visible_when_the_detailed_query_fails(self):
+        from strata_cli.launch import adopt
+        with mock.patch.object(S.engine_component, "nvidia_driver_version", return_value="581.00"):
+            message, hint = S.nvidia_query_error()
+        self.assertIn("581.00", message)
+        self.assertIn("compute capability", hint)
+        self.assertTrue(adopt.setup_cannot_handle_this_card(message))
+
+    def test_old_driver_and_unknown_driver_have_different_advice(self):
+        with mock.patch.object(S.engine_component, "nvidia_driver_version", return_value="470.57.02"):
+            self.assertIn(str(S.CUDA12_COMPAT_DRIVER), S.nvidia_query_error()[1])
+        for version in (None, "[N/A]"):
+            with mock.patch.object(S.engine_component, "nvidia_driver_version", return_value=version):
+                message, hint = S.nvidia_query_error()
+                self.assertNotIn("reported driver", message)
+                self.assertIn("list your card", hint)
+
+
 class SetupUsesThePackagesFloor(unittest.TestCase):
     def floor(self, figure: str, where: str = "as the installed engine package says"):
         return mock.patch.object(S, "cuda12_min_driver", return_value=(DF.major(figure), figure, where))
