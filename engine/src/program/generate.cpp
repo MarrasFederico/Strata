@@ -18024,7 +18024,10 @@ int main(int argc, char** argv) {
         // A24.8 (#11074): for streamed KV (kv_mode == 1) with borrowed prompt buffers, startup only needs KV staging
         // sized to max(kv_resident, chunk) rather than full max_context (e.g. 20 MiB vs 536-1056 MiB at 512K-1M);
         // lend() dynamically relayouts to each prompt's actual end position (`kv_stage_end`).
+        // --prefill-head-alias keeps the startup layout for every request (it cannot relayout), so its stage must
+        // already hold the longest prompt: 0 = the full max_context.
         auto kv_stage_init_for = [&](const strata::core::SessionState& ses, int64_t c) -> int64_t {
+            if (o.prefill_head_alias) return 0;
             if (g.n_qsa_layers() <= 0 || ses.qsa_states[ses.qsa_primary()].kv_mode != 1) return 0;
             const int64_t base_cells = std::max<int64_t>(o.kv_resident, std::max<int64_t>(c, 4096));
             return std::min<int64_t>(o.max_context, base_cells);
