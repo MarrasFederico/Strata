@@ -45,7 +45,10 @@ def urls_for(setup, spec: dict, f: dict) -> list[str]:
             mod = __import__(f"strata_control.{modname}", fromlist=["x"])
             if getattr(mod, "FAMILY", None) == family:
                 out = []
-                srcs = mod.sources_for_file(name) if hasattr(mod, "sources_for_file") else mod.sources()
+                if modname == "nemochonk_family" and setup is not None:
+                    srcs, _, _ = setup.nemochonk_source_plan(name)
+                else:
+                    srcs = mod.sources_for_file(name) if hasattr(mod, "sources_for_file") else mod.sources()
                 for src in srcs:
                     out += mod.urls_for(name, src)
                 return out

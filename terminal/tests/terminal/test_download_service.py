@@ -222,6 +222,20 @@ class Cli(Base):
 class RealChild(Base):
     """strata_control/download_files.py with setup.py's real downloader (a file:// source), run as the service runs it."""
 
+    def test_nemochonk_queue_uses_the_saved_source_but_keeps_an_explicit_base_first(self):
+        from strata_control import download_files, model_scan, nemochonk_family
+        setup = model_scan._load_setup()
+        name = nemochonk_family.build_file("Ultra")
+        item = {"key": f"nemochonk|Ultra|model|{name}", "name": name}
+        setup.download_source.save(self.root, "modelscope")
+        with mock.patch.dict(os.environ, STRATA_SETTINGS_FILE=str(self.root / "settings.json"), STRATA_SOURCE="",
+                             STRATA_NEMOCHONK_SOURCE="", MODELSCOPE_ENDPOINT="https://mirror.example"):
+            urls = download_files.urls_for(setup, {}, item)
+            self.assertTrue(urls[0].startswith("https://mirror.example/models/"), urls)
+            self.assertTrue(urls[1].startswith("https://huggingface.co/"), urls)
+            os.environ["STRATA_NEMOCHONK_SOURCE"] = "https://packs.example"
+            self.assertEqual(download_files.urls_for(setup, {}, item)[0], f"https://packs.example/{name}")
+
     def test_the_real_downloader_writes_the_file_and_nothing_beside_it_and_says_so(self):
         import hashlib
         import subprocess
