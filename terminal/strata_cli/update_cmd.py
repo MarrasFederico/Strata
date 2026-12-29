@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -34,6 +35,8 @@ from pathlib import Path
 #: Where the feed is read when nothing else is set: the files of the latest GitHub release of Niko1221/Strata (the same folder the
 #: one-line installers use). Only a feed signed with a key in update_keys.json (or STRATA_UPDATE_TRUSTED_KEYS) is accepted.
 DEFAULT_FEED = "https://github.com/Niko1221/Strata/releases/latest/download/strata-feed.json"
+#: The feed of one named release of the project. It never lists anything newer than that release.
+_RELEASE_TAG_FEED = re.compile(r"https://github\.com/Niko1221/Strata/releases/download/[^/]+/strata-feed[^/]*", re.IGNORECASE)
 ENV_FEED = "STRATA_UPDATE_FEED"
 ENV_MIRROR = "STRATA_UPDATE_MIRROR"
 
@@ -180,8 +183,9 @@ def _feed_source(a, root: Path) -> str:
 def _may_be_remembered(source) -> bool:
     """Only an https address is carried over to later runs. A loopback address or a folder is what a test of an update feed uses; once
     one such run had been made on a PC, every later check (the app's Settings included) tried that dead address and said "No internet
-    connection". Those runs name their feed again each time (--feed or STRATA_UPDATE_FEED)."""
-    return isinstance(source, str) and source.lower().startswith("https://")
+    connection". Those runs name their feed again each time (--feed or STRATA_UPDATE_FEED). The feed of one named release is not carried
+    over either: it goes on loading, so later checks would call that release up to date for good (#12388)."""
+    return isinstance(source, str) and source.lower().startswith("https://") and not _RELEASE_TAG_FEED.fullmatch(source)
 
 
 def _source_version() -> str | None:
