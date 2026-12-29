@@ -108,6 +108,15 @@ def test_shape_engine_and_serve_adapters():
     assert glimmer_kind.is_glimmer_model_path("/models/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf")
 
 
+def test_glimmer_short_model_names_require_a_matching_parent():
+    from serve import glimmer_kind
+
+    assert glimmer_kind.is_glimmer_model_path(r"C:\models\GSQ\3.25.gguf")
+    assert glimmer_kind.is_glimmer_model_path("/models/muse/2.75.gguf")
+    assert not glimmer_kind.is_glimmer_model_path(r"C:\glimmer\other\2.5.gguf")
+    assert not glimmer_kind.is_glimmer_model_path("/models/other/3.0.gguf")
+
+
 def test_glimmer_images_no_double_wrap():
     # Bare <|patch|> -> wrapped once
     assert glimmer_images.markers([1, 200092, 2], 1) == [1, 200080, 200092, 200081, 2]
