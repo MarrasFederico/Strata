@@ -450,6 +450,9 @@ htest("branch: a new chat from here; the original stays; the title stays; a link
   assert.deepEqual((await sidebarTitles(page)).sort(), ["Branch of q1", "q1"]);
   await ask(page, "a new second question");
   assert.deepEqual((await sidebarTitles(page)).sort(), ["Branch of q1", "q1"], "sending does not rename the branch");
+  // The Branch started toast can cover the link to the original.
+  const close = await page.$('.st-toast button[aria-label="Close"]');
+  if (close) await close.click();
   await page.click("#chat-parent .st-btn");
   assert.deepEqual(await texts(page), ["u:q1", "a:Mock answer 1.", "u:q2", "a:Mock answer 2."], "the original is untouched");
   assert.equal(await page.$("#chat-parent:not([hidden])"), null);
