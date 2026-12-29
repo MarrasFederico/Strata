@@ -200,10 +200,10 @@ export function glimmerVisionPatch(word, card) {
 }
 
 export const glimmerMtpChoice = config =>
-  config?.mtp === false ? 'off' : config?.mtp === true || !!config?.[GLIMMER_DRAFT_KEY] ? 'on' : 'auto';
+  config?.mtp === false || config?.drafting === 'off' ? 'off' : config?.mtp === true || !!config?.[GLIMMER_DRAFT_KEY] ? 'on' : 'auto';
 
 export const glimmerMtpPatch = choice =>
-  choice === 'off' ? { mtp: false, [GLIMMER_DRAFT_KEY]: null } : choice === 'on' ? { mtp: true } : { mtp: null };
+  choice === 'off' ? { mtp: false, [GLIMMER_DRAFT_KEY]: null } : choice === 'on' ? { mtp: true, drafting: null } : { mtp: null };
 
 export const glimmerEffortChoice = config => {
   const w = String(config?.reasoning_effort ?? '').toLowerCase();

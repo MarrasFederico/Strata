@@ -96,3 +96,39 @@ test('standalone settings and device eligibility remain specific to each family'
   assert.match(backendReason(mac, 'hy4-flash', 'Q4_K_M_MTP_Q8_0', {format:'gguf'}), /NVIDIA/);
   assert.equal(backendReason(mac, 'deepseek41', 'GSQ-RCO-IQ1_S', {dsv41:{shipped:false,backend_words:'Unavailable'}}), 'Unavailable');
 });
+
+for (const once of [false, true]) {
+  test('Glimmer Draft layer On overrides the installer default' + (once ? ' unless disabled for one load' : ''), async t => {
+    const f = nativeFixture();
+    t.after(f.cleanup);
+    const model = 'glimmer-gsq-rco-iq2_xxs', name = 'GSQ-RCO-IQ2_XXS';
+    const path = join(f.repo, 'strata-' + model + '.json');
+    const main = join(f.repo, 'main.gguf'), draft = join(f.repo, 'draft.gguf');
+    for (const file of [main, draft]) writeFileSync(file, 'fixture');
+    f.catalog.families.push({family:'glimmer', title:'Glimmer', sizes:[{id:model, model:name, installed:true}]});
+    f.installed.models.push({model, config:'strata-' + model + '.json', model_name:model, context:32768, ready:true});
+    writeFileSync(path, JSON.stringify({
+      model, arch:'muse-glimmer', exe:'component:strata-glimmer', drafting:'off',
+      glimmer_draft:draft, args:['--model', main, '--draft', draft],
+    }));
+    await f.control.refresh(true);
+    const base = f.control.settings(model).values;
+    assert.equal(base.ling_mtp, 'off');
+    f.control.save(model, {base, values:{...base, ling_mtp:'on'}});
+    assert.equal(f.control.settings(model).values.ling_mtp, 'on');
+    const revision = (await f.control.refresh(true)).installed.models.find(entry => entry.model === model).readiness.revision;
+    const args = once ? {model, expectedRevision:revision, onceWithout:'drafting', values:{ling_mtp:'on'}} : {model};
+    const job = await finishJob(f.control, f.control.operation('load', args).id);
+    assert.equal(job.state, 'done', job.error);
+    const instance = f.control.resolveInstance(job.result.instanceId);
+    const launch = JSON.parse(readFileSync(instance.configPath, 'utf8'));
+    if (once) {
+      assert.equal(launch.args.includes('--draft'), false);
+      assert.equal(f.control.settings(model).values.ling_mtp, 'on');
+      return;
+    }
+    assert.equal(launch.glimmer_draft, draft);
+    assert.equal(launch.args.filter(a => a === '--draft').length, 1);
+    assert.equal(launch.args[launch.args.indexOf('--draft') + 1], draft);
+  });
+}
