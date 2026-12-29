@@ -144,7 +144,9 @@ test("preview: follows the theme and shows the code again", async ({ browser, mo
   await page.click("[data-preview-toggle]");
   const doc = () => page.$eval("iframe", (f) => f.srcdoc);
   assert.match(await doc(), /color-scheme:light/);
-  await page.click("#theme-btn");
+  await page.click("#tab-btn-about");
+  await page.select("#appearance", "dark");
+  await page.click("#tab-btn-chat");
   assert.match(await doc(), /color-scheme:dark/, "the frame is built again when the theme changes");
   assert.equal(await page.$eval("pre", (p) => getComputedStyle(p).display), "none");
   await page.click("[data-preview-toggle]");
