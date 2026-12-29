@@ -532,6 +532,39 @@ static void mtp_chain(Spec2& S, int y_cur, int rem, std::vector<int>& chain, std
     }
 }
 
+// Diagnostic only. Compare the same committed suffix after one lookup or two plain cycles.
+// The token at out is the next input. Its generating row is the last consumed row.
+static void spec2_trace_state(Engine& e, unsigned long long out, int row) {
+    CK(cudaStreamSynchronize(e.st));
+    std::vector<uint8_t> bytes;
+    auto trace = [&](int layer, const char* part, const void* ptr, size_t size) {
+        bytes.resize(size);
+        CK(cudaMemcpy(bytes.data(), ptr, size, cudaMemcpyDeviceToHost));
+        uint64_t h = 14695981039346656037ull;
+        for (uint8_t b : bytes) { h ^= b; h *= 1099511628211ull; }
+        std::fprintf(stderr, "[ncx] state: out=%llu pos=%d layer=%d part=%s hash=%016llx\n",
+                     out, e.pos, layer, part, (unsigned long long)h);
+    };
+    for (const auto& l : e.L) {
+        if (l.mixer == 1) {
+            trace(l.lid, "q_conv", l.gdp.q_conv, (size_t)DQ * 6);
+            trace(l.lid, "k_conv", l.gdp.k_conv, (size_t)DK * 6);
+            trace(l.lid, "v_conv", l.gdp.v_conv, (size_t)DV * 6);
+            trace(l.lid, "ssm", l.gdp.ssm, (size_t)GDP_HEADS * GDP_V * GDP_QK * 4);
+        } else if (l.mixer == 2) {
+            const size_t rb = nc_kv_row_bytes(ATT_HD, e.kv_type);
+            const int n = std::min(e.pos, 2);
+            auto suffix = [&](const char* name, const void* cache, size_t stride) {
+                trace(l.lid, name, (const uint8_t*)cache + (size_t)(e.pos - n) * stride, n * stride);
+            };
+            suffix("k", l.dsa.kc, rb);
+            suffix("v", l.dsa.vc, rb);
+            suffix("ik", l.dsa.ikc, (size_t)IDX_HD * 2);
+        }
+    }
+    trace(-1, "hidden", e.d_final_h + (size_t)row * H, (size_t)H * 2);
+}
+
 // One cycle: y_cur (committed, not yet fed) -> emitted tokens (>= 1; the last one is the new y_cur). Returns false when nothing could be done.
 // `budget` = how many tokens may still be emitted. stop = an EOS was emitted.
 static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitted, bool& stop,
@@ -782,6 +815,9 @@ static int spec2_cycle(Spec2& S, int y_cur, int budget, std::vector<int>& emitte
         const char* source = K == 0 ? "plain" : src == 0 ? "prediction" : src == 1 ? "lookup" : "mtp";
         std::fprintf(stderr, "[ncx] spec window: out=%llu..%llu pos=%d rows=%d source=%s accepted=%d\n",
                      last + 1 - (unsigned long long)emitted.size(), last, pos0, K + 1, source, n_acc);
+        static const char* state_at = std::getenv("NCX_SPEC_DEBUG_STATE");
+        if (state_at && !have_mtp && !emitted.empty() && std::to_string(last) == state_at)
+            spec2_trace_state(e, last, n_acc);
     }
     return (int)emitted.size();
 }
