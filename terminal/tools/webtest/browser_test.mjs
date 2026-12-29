@@ -283,12 +283,22 @@ htest("history: an unreadable picture goes back to the composer and can be remov
       body: JSON.stringify({error: {type: "invalid_request_error", message: "the image could not be read (invalid picture)"}})});
   });
   await page.evaluate(() => addFiles([new File(["unreadable"], "broken.png", {type: "image/png"})]));
-  await page.waitForSelector("#attachments .chip");
+  await page.waitForFunction(() => document.querySelector(".st-toast--warn")?.textContent.includes("broken.png"));
+  assert.equal(await page.$("#attachments .chip"), null, "the browser rejected the broken PNG");
+  assert.equal(rejected, 0);
+  // A decodable picture gets past the composer so the server can reject it.
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise((resolve) => canvas.toBlob(resolve));
+    addFiles([new File([png], "picture.png", {type: "image/png"})]);
+  });
+  await page.waitForSelector("#attachments .chip:not(.is-reading)");
   await ask(page, "keep this question");
   assert.equal(rejected, 1);
   assert.deepEqual(await texts(page), before, "the rejected turn is outside the chat history");
   assert.equal(await page.$eval("#input", (e) => e.value), "keep this question");
-  await page.click("#attachments .chip button");
+  await page.click('#attachments .chip button[aria-label="Remove · picture.png"]');
+  assert.equal(await page.$("#attachments .chip"), null);
   await page.focus("#input");
   await page.keyboard.press("Enter");
   await idle(page);
