@@ -2503,9 +2503,18 @@ uint64_t gdn_set_bytes(size_t T) {
     a.take<uint16_t>(T * (ZV + (pf_pad() ? ZV_PAD : 0)), ok);
     return a.used;
 }
+inline bool qsa_needs_q_lo() {
+#if defined(STRATA_USE_HIP) && defined(STRATA_Q4_OPT)
+    return strata::kernels::qsa_prompt_attn_rdna2_enabled();
+#else
+    return false;
+#endif
+}
 uint64_t qsa_set_bytes(size_t T, int64_t cap, int64_t max_blocks, int64_t sel_batch, int64_t attn_batch,
-                       const strata::kernels::QsaShapes& s) {
+                       const strata::kernels::QsaShapes& s, bool needs_q_lo) {
     Alloc a; a.count_only = true; bool ok = true;
+    // The RDNA2 prompt path carves q_lo outside the alias union in both layouts.
+    if (needs_q_lo) a.take<int16_t>(T * kQW, ok);
     if (pf_qsa_alias_on()) {
         a.take<float>(T * kQFull, ok); a.take<float>(T * kQW, ok); a.take<float>(T * kQW, ok);
         a.take<int32_t>(T * (size_t) cap, ok);
@@ -3671,8 +3680,9 @@ bool Prefill::carve(size_t T, void* alloc) {
 #else
         const uint64_t fuse_reg = 0;
 #endif
+        const bool needs_q_lo = qsa_needs_q_lo();
         const uint64_t region = std::max({gdn_set_bytes(T), qsa_set_bytes(T, m.cap, m.max_blocks, m.sel_batch,
-                                                                           m.attn_batch, s), moe_set_bytes(T, m.g->n_expert, fz, m.tail_req),
+                                                                           m.attn_batch, s, needs_q_lo), moe_set_bytes(T, m.g->n_expert, fz, m.tail_req),
                                            hcr ? hc_set_bytes(T, m.f16_io) : (uint64_t) 0, fuse_reg});
         uint8_t* base = o.take<uint8_t>((size_t) region, ok);
         // No region: the sub-allocators below would each cudaMalloc their share (hundreds of MiB) on a card that has just
@@ -3733,9 +3743,7 @@ bool Prefill::carve(size_t T, void* alloc) {
             m.sel_scores = b.take<float>((size_t) m.sel_batch * (size_t) m.max_blocks, ok);
             m.attn_scratch = b.take<float>((size_t) m.attn_batch * strata::kernels::qsa_decode_attn_scratch_floats(m.cap, s), ok);
         }
-#if defined(STRATA_USE_HIP) && defined(STRATA_Q4_OPT)
-        m.q_lo = strata::kernels::qsa_prompt_attn_rdna2_enabled() ? b.take<int16_t>(T * kQW, ok) : nullptr;
-#endif
+        m.q_lo = needs_q_lo ? b.take<int16_t>(T * kQW, ok) : nullptr;
         Alloc c;
         c.base = base; c.cap = region; c.owned = &m.owned;
         m.logits = c.take<float>(T * m.g->n_expert, ok); m.w = c.take<float>(T * K, ok); m.ids = c.take<int32_t>(T * K, ok);
@@ -4891,7 +4899,7 @@ uint64_t Prefill::bytes_needed_impl(const core::ModelGeometry& g, const core::Se
 #else
     const uint64_t fuse_reg_bn = 0;
 #endif
-    o.take<uint8_t>((size_t) std::max({gdn_set_bytes(T), qsa_set_bytes(T, cap, max_blocks, sb, 32, s),
+    o.take<uint8_t>((size_t) std::max({gdn_set_bytes(T), qsa_set_bytes(T, cap, max_blocks, sb, 32, s, qsa_needs_q_lo()),
                                        moe_set_bytes(T, g.n_expert, fz_bn, tail),
                                        hcr ? hc_set_bytes(T, f16_io) : (uint64_t) 0, fuse_reg_bn}), ok);
     for (int i = 0; i < DQ; ++i) { o.take<uint16_t>(kFF2 * kEmbd, ok); o.take<uint16_t>(kEmbd * kFF, ok); }
