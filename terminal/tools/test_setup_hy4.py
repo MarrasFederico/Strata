@@ -443,6 +443,35 @@ class Defaults0218(unittest.TestCase):
         self.assertEqual(args[args.index("--ram-experts-gb") + 1], "54.60")        # 8 GiB + 64 GiB, SQ-64 with elastic 16K initial KV: 1.44 GB VRAM + 54.60 GB RAM (fits in memory)
 
 
+class Hy4GgufGpu(unittest.TestCase):
+    def test_planner_uses_selected_backend_even_with_an_amd_igpu(self):
+        import argparse
+        from strata_control import hy4_flash
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            amd = [{"index": 0, "name": "Radeon Graphics", "uma": True, "vram_gb": 2.0}]
+            # The SYCL installer passes is_uma in the hip position.
+            for backend, hip, vendor in ((None, False, "nvidia"), ("cuda", False, "nvidia"),
+                                         ("hip", True, "amd"), ("sycl", True, "intel")):
+                gpu = {"index": 0, "name": "GPU", "vram_gb": 31.8, "uma": backend == "sycl"}
+                a = argparse.Namespace(gguf_dir=d, vision="off", drafter="off", context=131072, kv="int8", backend=backend)
+                with self.subTest(backend=backend), mock.patch.object(sys, "platform", "linux"), \
+                        mock.patch.object(setup, "SHAPE_ENGINE", {}), \
+                        mock.patch.object(setup, "data_folder_for", return_value=(root, [])), \
+                        mock.patch.object(setup, "free_gb", return_value=128), \
+                        mock.patch.object(setup, "pip_install"), \
+                        mock.patch.object(setup, "engine_step", return_value=(None, root, {}, [], gpu, None)), \
+                        mock.patch.object(setup, "hy4_gguf_fetch", side_effect=lambda a, name, *args, **kw: root / name), \
+                        mock.patch.object(hy4_flash, "missing_pack", return_value=[]), \
+                        mock.patch.object(hy4_flash, "defaults", side_effect=StopIteration) as defaults:
+                    with self.assertRaises(StopIteration):
+                        setup.install_hy4_flash_gguf(a, "hy4-flash", "GSQ-RCO-Q3_K_S", gpu, hip, amd, None, [], 8080, 123, None)
+                    computer = defaults.call_args.args[1]
+                    self.assertEqual(computer.engine_vendor, vendor)
+                    self.assertEqual(computer.usable_gpus[0]["vendor"], vendor)
+
+
 class Catalog(unittest.TestCase):
     def setUp(self):
         self.show = mock.patch.dict(os.environ, {"STRATA_HY4_SHOW": "1"})

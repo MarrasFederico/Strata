@@ -16366,7 +16366,13 @@ def install_hy4_flash_gguf(a, family, model, gpu, hip, amd, cuda_tk, multi, port
     vision_active = vision_req and (vision_local is not None)
     vmode = a.vision if getattr(a, "vision", None) in ("cpu", "gpu") else hy4_gguf.default_vision_mode(vram_total, unified=unified)
     dfly_local = hy4_gguf.find_local_dfly(folder, exclude=first, prefer=hy4_gguf.dfly_file_of(model))
-    vendor = "apple" if sys.platform == "darwin" else ("amd" if (hip or amd) else ("intel" if getattr(a, "backend", None) == "sycl" else str(gpu.get("vendor") or "nvidia")))
+    # amd lists every detected AMD adapter, including unused integrated graphics.
+    if sys.platform == "darwin":
+        vendor = "apple"
+    elif getattr(a, "backend", None) == "sycl":
+        vendor = "intel"
+    else:
+        vendor = "amd" if hip else str(gpu.get("vendor") or "nvidia")
     s = LS.LaunchSettings(family="hy4-flash", model=model, model_path=str(first),
                           engram_path=str(engram_local) if engram_local is not None else None,
                           pack_path=str(pack), data_dir=str(data),
