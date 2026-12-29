@@ -111,9 +111,12 @@ class TestA15FaultClassificationAndFallback(unittest.TestCase):
                          {"STRATA_RDNA2_PERF": "0", "STRATA_GFX103_DEFAULTS": "0"})
         stripped = server.strip_draft_args(["--native", "m.gguf", "--mtp", "/rt", "--spec", "3", "--suffix-draft", "1"])
         self.assertNotIn("--mtp", stripped)
-        self.assertEqual(stripped[stripped.index("--spec") + 1], "1")
+        self.assertEqual(stripped[stripped.index("--spec") + 1], "2")  # a native pack exits with code 2 below 2
         self.assertEqual(stripped[stripped.index("--suffix-draft") + 1], "0")
         self.assertIn("--native", stripped)
+        self.assertEqual(server.strip_draft_args(stripped), stripped)
+        plain = server.strip_draft_args(["--pack", "/p", "--dflash2", "/d", "--spec", "6"])
+        self.assertEqual(plain, ["--pack", "/p", "--spec", "1", "--suffix-draft", "0", "--lookup-max-t", "0"])
 
     def test_second_death_applies_cautious_fallback(self):
         svc = server.Service.__new__(server.Service)

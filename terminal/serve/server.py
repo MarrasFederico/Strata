@@ -621,7 +621,8 @@ def strip_draft_args(args: list[str]) -> list[str]:
             continue
         out.append(raw[i])
         i += 1
-    out += ["--spec", "1", "--suffix-draft", "0", "--lookup-max-t", "0"]
+    # A native pack refuses --spec below 2. With no drafter, --spec 2 still decodes one token per step.
+    out += ["--spec", "2" if "--native" in out else "1", "--suffix-draft", "0", "--lookup-max-t", "0"]
     return out
 
 
