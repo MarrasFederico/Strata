@@ -9,7 +9,7 @@ The grid is the engine's size rule (ncx_vision_img.cpp, ncx_load_image_rgb with 
 ratio, rounded half away from zero like std::round), then each side is rounded UP to a multiple of 28 (patch 14 x spatial merge 2): gh = H/28, gw = W/28.  64 px -> 3 x 3, 448 px ->
 16 x 16.  The sizes are read from the very file the engine reads (the PNG / JPEG / BMP / GIF header that stb_image reads; Pillow for anything else), so the counts always agree.
 
-The community engine (nc_main.cpp, INFO engine=strata-nemochonk-serve-0) expands one [IMG] per picture by itself: its prompt is left as it is (expands_in_serve).
+Metal and community CUDA both report engine=strata-nemochonk-serve-0. Only community CUDA (nc_main.cpp) expands one [IMG] per picture by itself.
 """
 from __future__ import annotations
 
@@ -22,8 +22,10 @@ MAX_PIXELS = 64 * 1000 * 1000  # the engine refuses a file above 64 MP before de
 
 
 def expands_in_serve(info) -> bool:
-    """True for the ncx (CUDA/HIP) and ncsy (Intel SYCL) engines of our .strata packs: they want every grid cell's [IMG] in the prompt."""
-    return str((info or {}).get("engine") or "").startswith(("ncx", "ncsy"))
+    """ncx, ncsy and Metal need one [IMG] per grid cell. Community CUDA expands its own placeholders."""
+    info = info or {}
+    engine = str(info.get("engine") or "")
+    return engine.startswith(("ncx", "ncsy")) or (engine == "strata-nemochonk-serve-0" and info.get("backend") == "metal")
 
 
 def image_size(data: bytes) -> tuple[int, int]:

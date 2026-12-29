@@ -85,7 +85,12 @@ class Layout(unittest.TestCase):
         t = NI.tokens(16, 16)
         self.assertEqual((len(t), t.count(IMG), t.count(BRK), t.count(END), t[-1]), (16 * 17, 256, 15, 1, END))
 
-    def test_only_the_ncx_engine_expands_in_serve(self):
+    def test_metal_and_community_cuda_share_an_engine_name_but_expect_different_prompts(self):
+        info = {"engine": "strata-nemochonk-serve-0", "arch": "nemochonk", "images": 1}
+        self.assertTrue(NI.expands_in_serve(dict(info, backend="metal")))
+        self.assertFalse(NI.expands_in_serve(dict(info, backend="cuda")))
+
+    def test_ncx_and_legacy_engine_info(self):
         self.assertTrue(NI.expands_in_serve({"engine": "ncx-serve-0", "images": 1}))
         self.assertFalse(NI.expands_in_serve({"engine": "strata-nemochonk-serve-0", "images": 1}))   # the community engine expands one [IMG] itself
         self.assertFalse(NI.expands_in_serve({}))
