@@ -289,7 +289,7 @@ export function ManagedVersions({ native, families, currentId, busy, onUse, onDe
     const locale = localeTag();
     const versions = useMemo(() => new Map(families.flatMap(family => family.sizes.map(v =>
         [v.id, { family, v }] as const))), [families]);
-    const files = useMemo(() => native.installed?.models.filter(m => !m.retired && (m.ready || m.diskGb || m.custom)) ?? [], [native.installed]);
+    const files = useMemo(() => native.installed?.models.filter(m => !m.retired && (m.ready || m.diskGb || m.custom || m.config)) ?? [], [native.installed]);
     const repeated = useMemo(() => duplicateCustomIds(files), [files]);
     const keys = useMemo(() => files.map(saved => {
         const item = versions.get(saved.model);

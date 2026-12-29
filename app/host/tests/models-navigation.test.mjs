@@ -66,6 +66,15 @@ test('same-named imported builds keep distinct identities in lists, menus and ac
     assert.match(picker, /aria-label="Model version · Qwen4-35B-A3B · My build · custom-02"/);
 });
 
+test('Manage models keeps a saved version removable when its drive is missing', () => {
+    const saved = {model: 'm', config: 'strata-m.json', ready: false, diskGb: 0};
+    const native = {installed: {models: [saved]}};
+    assert.match(render(ModelLibrary, native), /Manage models/);
+    assert.match(render(ManagedVersions, native), /aria-label="Delete · /);
+    const retired = {installed: {models: [{...saved, retired: {refusal: 'retired'}}]}};
+    assert.doesNotMatch(render(ManagedVersions, retired), /aria-label="Delete/);
+});
+
 test('a known empty catalog offers an explicit retry and import, without sending people to empty Discover', () => {
     for (const component of [ModelLibrary, ModelDiscover]) {
         const html = render(component, {}, []);
