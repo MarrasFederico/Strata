@@ -625,7 +625,11 @@ htest("history: another chat or New chat does not lose a waiting message", async
   await page.click("#stop-btn");
   await idle(page);
   await page.click("#sidebar-new");
-  assert.equal(await page.$eval("#input", (e) => e.value), "parked", "back in the box");
+  assert.equal(await page.$eval("#input", (e) => e.value), "", "the draft does not follow us into a new chat");
+  assert.equal(await page.$("#pending"), null);
+  const original = await page.evaluateHandle(() => [...document.querySelectorAll(".chat-item__title")].find((b) => b.textContent === "first chat"));
+  await original.asElement().click();
+  assert.equal(await page.$eval("#input", (e) => e.value), "parked", "back in the original chat");
   assert.equal(await page.$("#pending"), null);
   await page.close();
 });
