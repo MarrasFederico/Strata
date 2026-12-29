@@ -3055,7 +3055,10 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
         m.tok_host.resize((size_t) chunk);
         m.tok_up.init((size_t) chunk);
     }
-    if (cudaStreamCreateWithFlags(&m.copy, cudaStreamNonBlocking) != cudaSuccess) { err = "prefill: copy stream"; return false; }
+    if (const cudaError_t e = cudaStreamCreateWithFlags(&m.copy, cudaStreamNonBlocking); e != cudaSuccess) {
+        err = std::string("prefill: copy stream creation failed (") + cudaGetErrorString(e) + ")";
+        return false;
+    }
     const size_t T = (size_t) chunk;
     m.T_max = chunk;
     m.borrowed = borrow != nullptr;

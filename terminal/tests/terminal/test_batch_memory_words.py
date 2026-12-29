@@ -32,6 +32,13 @@ class BatchMemoryWords(unittest.TestCase):
         self.assertTrue(nxt.startswith(STEP), nxt)
         self.assertNotIn("Run it again", nxt)
 
+    def test_batch_line_wins_over_the_runtime_error_before_it(self):
+        with Home() as h:
+            cfg = self.config(h, ["strata serve: prefill: copy stream creation failed (out of memory)", ENGINE_LINE])
+            text, nxt = R.explain_engine_exit(FAILED, cfg)
+        self.assertIn(ENGINE_LINE, text)
+        self.assertTrue(nxt.startswith(STEP), nxt)
+
     def test_the_step_beats_the_shared_memory_advice_on_a_strix_halo(self):
         args = ["--expert-cache", "8000", "--resident-budget-gib", "38"]
         with Home() as h:

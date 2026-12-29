@@ -4669,7 +4669,7 @@ def _read_json(path: Path) -> dict | None:
 
 #: lines of an engine log that say why it stopped (the last one wins), and a plain next step for the causes we know. Recommend, never force.
 CAUSE_LINE = re.compile(r"error|exception|failed|cannot|can't|could not|no device|not found|out of memory|unsupported|abort|invalid|missing|"
-                        r"no kernel|illegal|denied|refus", re.I)
+                        r"no kernel|illegal|denied|refus|requests at once do not fit", re.I)
 # The GPU runtime (ROCm) failed while the card was being set up, often right after another engine exited: the runtime's own text
 # ("terminate called after throwing an instance of 'rocr::AMD::hsa_exception'") stays in the log, not in the sentence shown.
 HSA_START = re.compile(r"hsa_exception|HSA_STATUS_ERROR", re.I)
