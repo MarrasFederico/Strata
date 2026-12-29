@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { newUuid } from './uuid';
 export interface ChatPhoto {id:string;name:string}
 const queues=new Map<string,ChatPhoto[]>(),listeners=new Set<()=>void>(),empty:ChatPhoto[]=[];
 const key=(id?:string|null)=>id??'new';
@@ -12,7 +13,7 @@ export async function attachChatPhoto(file: File, id?: string | null, signal?: A
   if (pendingChatPhotos(id).length >= 3) throw new Error('Attach up to three pictures per message.');
   file = await shrinkPicture(file);
   if (signal?.aborted) return;
-  const photo = { id: crypto.randomUUID(), name: file.name };
+  const photo = { id: newUuid(), name: file.name };
   const db = await database();
   try {
     await new Promise<void>((resolve, reject) => {

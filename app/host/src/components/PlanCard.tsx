@@ -10,6 +10,7 @@ import { plainFailureText } from '../lib/plain-errors';
 import { useImeKeys } from '../lib/ime-keys';
 import { Btn, Icon, IconBtn } from './ui';
 import { GoalBar } from './GoalBar';
+import { newUuid } from '../lib/uuid';
 import '../styles/chat-plan.css';
 
 const STEP_WORDS = { done: 'done', running: 'working on it', failed: 'failed', skipped: 'skipped', pending: 'waiting' } as const;
@@ -200,7 +201,7 @@ function PlanReview({ chatId, plan }: { chatId: string; plan: Plan }) {
               onClick={() => edit(draft.steps.filter((_, n) => n !== i), Math.min(i, draft.steps.length - 2))}/>
           </div>;
         })}
-        <Btn size="sm" disabled={busy || limit} icon="plus" onClick={() => edit([...draft.steps, { id: crypto.randomUUID(), text: '' }], draft.steps.length)}>{tr("Add a step")}</Btn>
+        <Btn size="sm" disabled={busy || limit} icon="plus" onClick={() => edit([...draft.steps, { id: newUuid(), text: '' }], draft.steps.length)}>{tr("Add a step")}</Btn>
       </div>
       {problem}
       <div className="plan__acts">

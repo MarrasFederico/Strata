@@ -62,6 +62,21 @@ const writerOn = (h, opts = {}) => createSessionWriter({ transport: h.transport,
 const saveAll = async (h, sessions, opts) => { const w = writerOn(h, opts); w.schedule(sessions); await w.flush(); return w; };
 const fromHost = async (h) => { const out = []; for (const e of h.reopen().list().chats) out.push(JSON.parse(await h.reopen().read(e.id)).session); return out; };
 
+// A plain HTTP page on a LAN address is not a secure context, so the browser leaves crypto.randomUUID out.
+test('a chat is saved from a page without crypto.randomUUID', async t => {
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  t.after(() => { delete crypto.randomUUID; });
+  const ids = [];
+  const writer = createSessionWriter({ transport: { incremental: () => true, async put(_id, _text, rev, options) { ids.push(options.operationId); return { rev: rev + 1, conflict: false }; } } });
+  for (const count of [2, 4]) {
+    writer.schedule([chat('s_lan', count, 10)]);
+    await writer.flush();
+    assert.equal(writer.hasPending(), false);
+  }
+  assert.equal(new Set(ids).size, 2);
+  for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
 test('a dispatch after the last hydration pass waits for its own checkpoint before flush resolves', async () => {
   const h = host();
   try {

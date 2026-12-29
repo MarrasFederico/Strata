@@ -5,6 +5,7 @@ import type { ChatMessage } from './types';
 import { attachChatPhoto, pendingChatPhotos, photoBlob } from './chat-photos';
 import type { PreviewArtifact } from './artifacts';
 import type { PictureStatus } from './pictures';
+import { newUuid } from './uuid';
 
 export interface DraftFile {
   id: string;
@@ -130,12 +131,12 @@ export function restoreMessageFiles(owner: string, message: ChatMessage) {
       continue;
     }
     const original = message.content.slice(start, end);
-    files.push({ id: crypto.randomUUID(), name, kind, state: 'ready', size: size ?? original.length,
+    files.push({ id: newUuid(), name, kind, state: 'ready', size: size ?? original.length,
       original, content: `File: ${name}\n\n${original}` });
     previous = end;
   }
   const photos = (message.photos ?? []).slice(0, 3).map(photo => {
-    const id = crypto.randomUUID();
+    const id = newUuid();
     files.push({ id, name: photo.name, kind: 'photo', state: 'reading', size: 0 });
     return { id, photo };
   });
@@ -192,7 +193,7 @@ export function draftPreview(file: DraftFile): PreviewArtifact {
   return { ...item, kind: textKind(file.name), content: file.original ?? '' };
 }
 
-export async function localPreview(file: File, id: string = crypto.randomUUID()): Promise<PreviewArtifact> {
+export async function localPreview(file: File, id: string = newUuid()): Promise<PreviewArtifact> {
   const item = { id, title: file.name };
   const kind = isVideo(file) ? 'video' : isAudio(file) ? 'audio' : isPhoto(file) ? 'image' : /\.pdf$/i.test(file.name) ? 'pdf' : null;
   if (kind === 'video' || kind === 'audio') return { ...item, kind, url: URL.createObjectURL(file) };
@@ -224,7 +225,7 @@ export async function addDraftFiles(owner: string, selected: File[], pictures: P
   const work: { item: DraftFile; file: File }[] = [];
   for (const file of selected.slice(0, maxFiles)) {
     const name = file.webkitRelativePath || file.name;
-    const id = crypto.randomUUID();
+    const id = newUuid();
     const skip = (reason: string, preview?: File) => issues.push({ id, name, reason, preview });
     if (files.length >= maxFiles) { skip('Attach up to 64 files per message.'); continue; }
     if (!file.size) { skip('Empty file.'); continue; }
@@ -251,7 +252,7 @@ export async function addDraftFiles(owner: string, selected: File[], pictures: P
     work.push({ item, file });
     files.push(item);
   }
-  if (selected.length > maxFiles) issues.push({ id: crypto.randomUUID(), name: `+${selected.length - maxFiles}`, reason: 'Only the first 64 files were checked.' });
+  if (selected.length > maxFiles) issues.push({ id: newUuid(), name: `+${selected.length - maxFiles}`, reason: 'Only the first 64 files were checked.' });
   publish(owner, { ...current, files, issues: [...current.issues, ...issues].slice(-maxFiles - 1) });
   // Sequential reads bound memory and preserve the original order in the message.
   for (const { item, file } of work) {

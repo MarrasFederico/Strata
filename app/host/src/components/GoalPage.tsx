@@ -9,6 +9,7 @@ import { errorText, getState, plainError, pushToast, useStore } from '../lib/sto
 import { GoalAskCard, RIGHT } from './ApprovalCard';
 import { goalStatusText } from './GoalBar';
 import { Btn, Dialog } from './ui';
+import { newUuid } from '../lib/uuid';
 import '../styles/goals.css';
 
 /** GET /api/goal/versions (server/agent/goal-points.mjs). */
@@ -83,7 +84,7 @@ function GoalEnds({ chatId, goal }: { chatId: string; goal: Goal | null }) {
   const act: Act = async (what, body) => {
     setBusy(true);
     try {
-      const { said } = await api.post<{ said?: AppLine[] }>(`/api/goal/${what}`, { ...ask, ...(what !== 'again' && { click: crypto.randomUUID() }), ...(what === 'back' && { at: list?.at }), ...body });
+      const { said } = await api.post<{ said?: AppLine[] }>(`/api/goal/${what}`, { ...ask, ...(what !== 'again' && { click: newUuid() }), ...(what === 'back' && { at: list?.at }), ...body });
       if (said?.length) pushToast('info', tr('Goals'), sayLines(said.map(l => l.text).join(' '), said));
     } catch (e) { pushToast('error', tr('Nothing was changed'), plainError(e)); }
     await load(); setBusy(false);

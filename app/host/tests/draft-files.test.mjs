@@ -17,6 +17,13 @@ const file = (name, body = name, type = 'text/plain') => new File([body], name, 
 const names = id => draftFiles(id).files.map(f => f.name);
 const uploaded = name => Response.json({ files: [{ staged: true, name }] });
 
+test('a file is attached on a LAN page without crypto.randomUUID', async t => {
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+    t.after(() => { delete crypto.randomUUID; });
+    await addDraftFiles('lan', [file('notes.md')], pictures);
+    assert.deepEqual(names('lan'), ['notes.md']);
+});
+
 test('a late PDF and CSV belong only to the initial chat and preserve any new selections', async t => {
     const upload = Promise.withResolvers();
     const calls = [];

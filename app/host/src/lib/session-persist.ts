@@ -1,4 +1,5 @@
 import type { Session } from './types';
+import { newUuid } from './uuid';
 
 /**
  * Saving the chats: by the app host, as files (owner decision 11-04; #5192, #3604, #3603).
@@ -391,7 +392,7 @@ export function createSessionWriter(options: SessionWriterOptions) {
               let from = 0;
               while (old && from < old.length && from < messages.length && old[from] === messages[from]) from++;
               options.onSerialize?.(s);
-              op = { id: crypto.randomUUID(), rev: revs.get(s.id) ?? 0, snapshot: s,
+              op = { id: newUuid(), rev: revs.get(s.id) ?? 0, snapshot: s,
                 text: JSON.stringify({ meta, from, messages: messages.slice(from) }) };
               receipts.set(s.id, op);
             }

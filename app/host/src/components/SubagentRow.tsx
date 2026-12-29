@@ -8,6 +8,7 @@ import { compactTokens, elapsed } from '../lib/chat-metrics';
 import type { Session, SessionAgentReply } from '../lib/types';
 import { helperRanLong } from '../lib/helper-limit';
 import { helperRecordsChanged, updateHelperRecords, type HelperAction, type HelperMessage, type HelperRecord } from '../lib/helper-records';
+import { newUuid } from '../lib/uuid';
 
 type Agent = NonNullable<Session['agents']>[number];
 
@@ -98,7 +99,7 @@ export function SubagentRow({ agent: a, now = Date.now(), sessionId, record, onR
     try {
       const delivery = a.status === 'working' ? 'steer' : 'queue';
       const result = await api.post<{ message?: HelperMessage; historySaved?: boolean }>('/api/chat/helper', { sessionId, helperId: a.id, message, delivery });
-      const item = result.message ?? { id: crypto.randomUUID(), text: message, at: new Date().toISOString(), delivery };
+      const item = result.message ?? { id: newUuid(), text: message, at: new Date().toISOString(), delivery };
       setSentMessages(previous => [...previous, item]);
       setDraft(''); setSent(true);
       if (result.historySaved === false) setProblem(tr('The message was sent, but its history could not be saved.'));

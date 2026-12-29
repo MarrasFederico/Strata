@@ -33,6 +33,7 @@ import { useNative, nativeSettled, subscribeNative } from '../lib/native';
 import { NativeModels, RunningContext } from '../components/NativeModels';
 import { lazyScreen } from '../lib/lazy-screen';
 import { useLocation } from '../lib/router';
+import { newUuid } from '../lib/uuid';
 const NativeLocalModel = lazyScreen(() => import('../components/NativeLocalModel'), module => module.NativeLocalModel);
 type Issue = {
     level: 'error' | 'warn';
@@ -363,7 +364,7 @@ function LegacyModelRunScreen({ tuning, importFirst = false, initialVariant }: {
                 setIssues(checked.issues);
                 throw new Error('Correct the configuration before saving a profile.');
             }
-            const profile = { id: updateExisting && selectedProfile ? selectedProfile.id : crypto.randomUUID(), name: profileName.trim(), variantId: model.id, hardware: computer, engineVersion: engine.engine.version, config: structuredClone(config), imageModel: imageChoice, updatedAt: new Date().toISOString() };
+            const profile = { id: updateExisting && selectedProfile ? selectedProfile.id : newUuid(), name: profileName.trim(), variantId: model.id, hardware: computer, engineVersion: engine.engine.version, config: structuredClone(config), imageModel: imageChoice, updatedAt: new Date().toISOString() };
             persist(saveProfile(profiles, profile, makeDefault));
             setActiveProfile(profile.id);
             setProfileOpen(false);
