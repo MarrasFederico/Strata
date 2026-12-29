@@ -38,7 +38,7 @@ class MsvcEnvTests(unittest.TestCase):
 
     def test_cl_without_sdk_tools_invokes_vcvars_and_normalizes_keys(self):
         base = {"PATH": r"C:\vc\bin"}
-        bat = r"C:\VS\VC\Auxiliary\Build\vcvars64.bat"
+        bat = str(Path(r"C:\VS") / "VC" / "Auxiliary" / "Build" / "vcvars64.bat")
 
         def fake_which(name, path=None):
             return r"C:\vc\bin\cl.exe" if name == "cl" else None
