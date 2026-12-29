@@ -48,6 +48,16 @@ class QueueKeepAlive(unittest.TestCase):
         self.assertIn(b'"finish_reason": "stop"', rest)     # the answer ran once the turn was free
         self.assertEqual(self.svc.status["queued"], 0)
 
+    def test_queued_heartbeat_does_not_report_the_active_prompts_progress(self):
+        self.svc.fifo.acquire()
+        self.addCleanup(self.svc.fifo.release)
+        self.svc.engine.progress = (738, 20007)
+        chunks = server.openai_chunks(self.svc, {"return_progress": True}, self.svc.tok.encode("hi"),
+                                      False, None, 8, threading.Event())
+        self.addCleanup(chunks.close)
+        self.assertIsNone(next(chunks))  # SSE comment only, no role or progress chunk before admission
+        self.assertEqual(self.svc.status["queued"], 1)
+
     def test_a_request_cancelled_while_queued_never_takes_the_turn(self):
         self.svc.fifo.acquire()
         self.addCleanup(self.svc.fifo.release)

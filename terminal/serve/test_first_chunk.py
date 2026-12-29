@@ -97,7 +97,7 @@ class RoleChunkAfterPrefill(unittest.TestCase):
         self.assertEqual(chunks[2]["choices"][0]["delta"], {"content": "42"})
 
     def test_requested_progress_opens_during_prefill(self):
-        svc = FakeSvc([("ping", None), ("ping", None), "prompt-read",
+        svc = FakeSvc([("ping", "engine"), ("ping", "engine"), "prompt-read",
                        ("event", Event("content", "hi")), DONE])
         svc.engine = SimpleNamespace(progress=(100, 1000), reused=50, progress_ms=25)
         out = [(svc.read, c) for c in openai_chunks(svc, {"return_progress": True},
