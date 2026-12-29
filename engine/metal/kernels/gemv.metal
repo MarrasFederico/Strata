@@ -621,6 +621,7 @@ kernel void gemv_w16(device const uchar* W [[buffer(0)]], device const float* xp
                    GVW(F, 8, 2, 4, 1) GVW(F, 4, 2, 4, 1) GVW(F, 4, 1, 4, 1) GVW(F, 32, 1, 4, 4) GVW(F, 32, 1, 8, 2) GVW(F, 32, 2, 4, 2)
 GVW_SET(T_F32) GVW_SET(T_BF16) GVW_SET(T_Q8_0) GVW_SET(T_Q4_0) GVW_SET(T_Q5_0) GVW_SET(T_IQ4_NL) GVW_SET(T_IQ4_XS)
 GVW_SET(T_Q2_0) GVW_SET(T_Q2_0R) GVW_SET(T_Q2_K) GVW_SET(T_Q3_K) GVW_SET(T_Q4_K) GVW_SET(T_Q5_K) GVW_SET(T_Q6_K) GVW_SET(T_NVFP4)
+GVW(8, 16, 1, 8, 4)  // Small Q8_0 outputs in Window::gemv. GVW stringifies the numeric type id.
 
 template <int F, int LPR, int NR, int SG>
 kernel void gemv_cat_w16(device const uchar* W [[buffer(0)]], device const float* xp [[buffer(1)]],
