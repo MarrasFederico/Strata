@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 
-test('picture attachment errors describe the actual reason and keep other files', {skip: !process.env.STRATA_TEST_CHROME && 'set STRATA_TEST_CHROME to run browser test'}, async t => {
+test('attachment errors describe the actual reason and keep only accepted files', {skip: !process.env.STRATA_TEST_CHROME && 'set STRATA_TEST_CHROME to run browser test'}, async t => {
   const server = await createServer({root: fileURLToPath(new URL('..', import.meta.url)), server:{host:'127.0.0.1',port:0}, logLevel:'error'});
   await server.listen();
   t.after(() => server.close());
@@ -23,6 +23,10 @@ test('picture attachment errors describe the actual reason and keep other files'
   await page.waitForFunction(() => !!document.querySelector('#notice')?.textContent);
   assert.match(await page.locator('#notice').textContent(), /PNG, JPEG or WebP/);
   assert.match(await page.locator('#attached').textContent(), /hello/);
+  await input.setInputFiles([file('a.txt','text/plain','first'),file('big.txt','text/plain','x'.repeat(256 * 1024)),file('b.txt','text/plain','last')]);
+  await page.waitForFunction(() => document.querySelector('#attached')?.textContent?.includes('last'));
+  assert.equal(await page.locator('#attached').textContent(), 'File: a.txt\n\nfirst\n\nFile: b.txt\n\nlast');
+  assert.equal(await page.locator('#attached').getAttribute('data-name'), 'a.txt, b.txt');
   await input.setInputFiles([1,2,3,4].map(i=>file(`${i}.png`,'image/png')));
   await page.waitForFunction(() => document.querySelector('#notice')?.textContent?.includes('three pictures'));
   assert.match(await page.locator('#notice').textContent(), /up to three pictures/);

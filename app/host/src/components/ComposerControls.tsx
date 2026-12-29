@@ -132,6 +132,7 @@ export function ComposerControls({ session, onPreview, onAttach, onAttachFile, o
         setReading(true);
         onError('');
         const texts: string[] = [];
+        const textNames: string[] = [];
         const notices = new Set<string>();
         let bytes = 0;
         let skipped = 0;
@@ -176,10 +177,11 @@ export function ComposerControls({ session, onPreview, onAttach, onAttachFile, o
                     continue;
                 }
                 bytes += file.size;
+                textNames.push(file.name);
                 texts.push(`File: ${path}\n\n${text}`);
             }
             if (texts.length)
-                attachLatest.current(directory ? (selected[0].webkitRelativePath.split('/')[0] || 'Folder') : selected.filter(f => textTypes.test(f.name)).map(f => f.name).join(', '), texts.join('\n\n'));
+                attachLatest.current(directory ? (selected[0].webkitRelativePath.split('/')[0] || 'Folder') : textNames.join(', '), texts.join('\n\n'));
             skipped += Math.max(0, selected.length - 64);
             if (skipped)
                 notices.add(`${skipped} file${skipped === 1 ? ' was' : 's were'} skipped. Add up to 64 text files, with 256 KB of text in total. Photos and PDFs can be opened separately.`);
