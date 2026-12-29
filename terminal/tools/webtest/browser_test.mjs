@@ -532,9 +532,11 @@ htest("while answering - send after: the message waits and goes when the answer 
   const page = await openPage(browser, mock, { seed: on({ whileBusy: "queue" }) });
   await say(page, "#long first");
   await page.waitForFunction(() => busy !== null);
+  assert.equal(await page.$eval("#send-btn", (b) => b.disabled), true, "nothing to send yet");
+  await page.type("#input", "second");
   assert.equal(await page.$eval("#send-btn", (b) => b.disabled), false);
   assert.match(await page.$eval("#composer-hint", (e) => e.textContent), /sends when the answer is done/);
-  await say(page, "second");
+  await page.click("#send-btn");
   assert.match(await page.$eval("#pending .pending__text", (e) => e.textContent), /Sends when this answer is done: “second”/);
   assert.equal(await page.$eval("#input", (e) => e.value), "", "the box is empty: the message is parked");
   await page.waitForFunction(() => messages.length === 4 && busy === null, { timeout: 20000 });
