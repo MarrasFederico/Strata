@@ -21,6 +21,17 @@ startup path for the app. For a fresh desktop install, download the one installe
 (`Strata-0.2.44-windows-x64-setup.exe`, `Strata-0.2.44-linux-x86_64.AppImage` or `Strata-0.2.44-macos-arm64.dmg`), not a
 `strata-engine-…` archive.
 
+**Why does a new project chat remember an earlier conversation?**
+The app enables project memory by default. It can save notes such as project conventions after a turn and
+add relevant notes to the first message of a new agent session. The agent can also use the built-in
+`strata-memory` tools to work with those notes.
+
+To turn this off for one launch, quit the app completely. In a new terminal, set `STRATA_AGENT_MEMORY=0`
+(`$env:STRATA_AGENT_MEMORY = '0'` in PowerShell, `export STRATA_AGENT_MEMORY=0` in Bash), then start the
+desktop executable from that same terminal. This disables the memory tools, automatic saving and recall.
+Existing notes stay in the app's local `memory/cognitive.db` database. Quit and launch the app normally
+outside that terminal to use them again.
+
 **`strata` is not found.**
 On Windows, open a new PowerShell window after installing. On Linux or Mac, use the full path the installer printed,
 normally `~/.local/bin/strata`, and add `~/.local/bin` to PATH if needed. Check `strata --version`.
