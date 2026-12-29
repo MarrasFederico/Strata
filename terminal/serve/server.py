@@ -1497,8 +1497,11 @@ class StrataEngine:
             lines = [x for x in tail.split("\n")[2:] if x.strip()]
             if tail and lines and all(x.strip().startswith("[strata]") for x in lines):
                 tail += "\n  (those are the launcher's own lines: the engine itself wrote nothing)"
-            raise EngineDied(why + (f" (see {log})" if log else "") + note +
-                             start_failure_hint(log, log_start) + tail)
+            died = EngineDied(why + (f" (see {log})" if log else "") + note +
+                              start_failure_hint(log, log_start) + tail)
+            # SIGKILL is left out: that is the out-of-memory killer or a person, not the engine
+            died.start_crashed = not timed_out and not short_reason and engine_crashed(proc.returncode) and proc.returncode != -9
+            raise died
         self.known_ctx = self.max_context   # survives a failed restart: requests keep their limit and restart it
         # (from PR #41, midhatn) a locally built engine can sit next to another release's BUILD.json: engines that
         # report their own version (INFO engine=, 0.1.8+) win, the manifest stays the fallback for older ones
@@ -12557,6 +12560,30 @@ def refresh_qwen4_gguf_profile(cfg: dict, env: dict) -> None:
         print(f"[strata] calibrated Qwen4 expert profile: {profile}", flush=True)
 
 
+def roll_back_first_start(cfg: dict, exe: str, error: Exception) -> str | None:
+    """#12278: the engine of the Qwen4 shape that crashed before its first READY never reaches Service, whose N8 rollback covers later deaths only,
+    so every launch tried the same unproven engine again. Roll it back here and return the previous engine's program, or None when this start was not
+    a crash of the unproven engine (a refusal, a timeout, a shortage of memory, a program of the person's own)."""
+    if not getattr(error, "start_crashed", False) or not qwen4_kind.is_qwen4(cfg):
+        return None
+    try:
+        from strata_control import shape_engine
+        unproven = shape_engine.unproven_info("q4_lite")
+        folder = Path(exe).resolve().parent
+        if unproven is None or folder != (engine_component.engine_dir(shape_engine.root("q4_lite")) / unproven["folder"]).resolve():
+            return None
+        why = str(error)
+        back = shape_engine.rollback_unproven("q4_lite", reason=why.splitlines()[0], oom=is_oom_error(why))
+        if not back.get("rolled_back"):
+            return None
+        named = cfg.get("exe")                          # "component:strata-q4-lite/<program>" for a .strata build: the same program of the older package
+        older = engine_component.expand(named if engine_component.is_reference(named) else shape_engine.reference("q4_lite"), cfg)
+    except (OSError, ValueError, engine_component.EngineMissing):
+        return None
+    print(f"[strata] engine {back['from_version']} crashed on its first start: going back to {back['to_folder']} and starting that one", flush=True)
+    return older
+
+
 def start_engine_or_fallback(cfg: dict, exe: str, effort_end: list[str] | None, env: dict, lazy: bool, tok, *, offline: bool = False,
                              batch_telemetry=None):
     """Start the run config's engine. A config written for the all-cards split engine (strata_control/split_engine.py) carries the
@@ -12570,7 +12597,12 @@ def start_engine_or_fallback(cfg: dict, exe: str, effort_end: list[str] | None, 
                             inkling=inkling_kind.is_inkling(cfg), muse=muse_kind.is_muse(cfg))
     except Exception as e:
         if not isinstance(fb, dict) or not fb.get("exe"):
-            raise
+            older = roll_back_first_start(cfg, exe, e)
+            if older is None:
+                raise
+            return StrataEngine(older, engine_args(cfg, older) + extra, cwd=cfg.get("cwd"), log=cfg.get("log"), env=env, lazy=lazy,
+                                retry_args=mtp_retry_args(cfg, older, extra or None), retry_vram_args=nodraft_retry_args(cfg, older, extra or None),
+                                inkling=inkling_kind.is_inkling(cfg), muse=muse_kind.is_muse(cfg))
         msg = str(e).strip()
         why = msg.splitlines()[0][:200] if msg else type(e).__name__
         # the engine's own reason ("sfnx: failed: ..." in its log tail, which the exception carries) is what a person needs to read
