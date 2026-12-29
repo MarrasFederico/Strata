@@ -9257,8 +9257,10 @@ int main(int argc, char **argv) try {
             std::lock_guard<std::mutex> lk(spill_cost_mu);
             if (!spill_cost.worth(tokens, bytes)) {
                 std::fprintf(stderr, "strata serve: conversation cache: not spilling %lld tokens (%s): reading them again "
-                                     "(about %.0f ms here) costs less than the SSD round trip of %llu MiB (about %.0f ms)\n",
-                             (long long) tokens, why, spill_cost.reread_ms(tokens), (unsigned long long) (bytes >> 20),
+                                     "(about %.0f ms here) does not exceed the %.0f ms threshold "
+                                     "(%.2fx the SSD round trip of %llu MiB, about %.0f ms)\n",
+                             (long long) tokens, why, spill_cost.reread_ms(tokens),
+                             spill_cost.threshold_ms(bytes), spill_cost.kMargin, (unsigned long long) (bytes >> 20),
                              spill_cost.round_trip_ms(bytes));
                 return false;
             }
