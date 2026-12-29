@@ -372,7 +372,8 @@ def available_vram_gib(card: dict) -> float:
         measured = subprocess.check_output(
             ["nvidia-smi", "-i", str(card["index"]), "--query-gpu=memory.free",
              "--format=csv,noheader,nounits"], text=True, stderr=subprocess.DEVNULL, timeout=3)
-        return min(available, int(measured.strip()) / 1024)
+        # setup counts the running Strata model's memory as free (credit_running_strata_vram)
+        return min(available, int(measured.strip()) / 1024 + float(card.get("own_strata_vram_gb") or 0))
     except (OSError, ValueError, subprocess.SubprocessError):
         return available
 

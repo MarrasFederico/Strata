@@ -16324,7 +16324,8 @@ def install_hy4_flash_gguf(a, family, model, gpu, hip, amd, cuda_tk, multi, port
     elif getattr(a, "mtp", None) == "on" or getattr(a, "drafter", None) == "mtp":
         s.mtp, s.drafting = "on", "mtp"
     card = {"vendor": vendor, "index": int(gpu.get("index") or 0), "name": gpu_name(gpu), "vram_gb": vram_total,
-            "driver": True, "uma": unified, **({"unified_gb": ram_total} if unified else {})}
+            "driver": True, "uma": unified, **({"unified_gb": ram_total} if unified else {}),
+            "own_strata_vram_gb": gpu.get("own_strata_vram_gb")}   # the running model's, stopped before this one starts
     try:
         hy4_flash.defaults(s, types.SimpleNamespace(usable_gpus=[card], engine_vendor=vendor), ROOT)
         cfg = hy4_flash.config(s, ROOT)

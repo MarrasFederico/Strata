@@ -5,6 +5,7 @@ parts joined, a source that fails and the next one), the sizes and hashes, the m
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -668,6 +669,42 @@ class MacHy4Flash(unittest.TestCase):
         m_gguf.assert_called_once()
         self.assertEqual(m_gguf.call_args.args[2], "IQ2_CH")
         self.assertEqual(ns.context, hy4_gguf.DEFAULT_CONTEXT)
+
+
+class RunningModel(unittest.TestCase):
+    def test_gguf_setup_plans_with_the_memory_of_the_running_strata_model(self):
+        """#12308: setup says the running model is not counted, so the plan must not read its memory as used."""
+        from strata_control import hy4_flash
+        found = [{"index": 0, "vendor": "nvidia", "name": "NVIDIA GeForce RTX 5090", "vram_gb": 31.8, "free_gb": 1.98}]
+
+        def smi(cmd):
+            return "0, GPU-a\n" if "--query-gpu=index,uuid" in cmd else "GPU-a, 100, /opt/strata/strata-hy4, 30310\n"
+
+        class Planned(Exception):
+            pass
+
+        plans = []
+        a = mock.Mock(model="GSQ-RCO-Q3_K_S", context=131072, kv="int8", vision="no", drafter="off", mtp="off", gguf_dir=None, gpus=None, backend=None)
+        with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
+            root = Path(d)
+            for cm in (
+                mock.patch.object(setup, "out", side_effect=smi), mock.patch.object(setup, "say"), mock.patch.object(setup, "ok"),
+                mock.patch.object(setup, "warn"), mock.patch.object(setup, "fail", side_effect=AssertionError),
+                mock.patch.object(setup, "hy4_folder", return_value=root), mock.patch.object(setup, "data_folder_for", return_value=(root, [])),
+                mock.patch.object(setup, "free_gb", return_value=9999.0), mock.patch.object(setup, "pip_install"),
+                mock.patch.object(setup, "engine_step", side_effect=lambda a, gpu, *x: (None, root, {}, [], gpu, "none")),
+                mock.patch.object(setup, "hy4_gguf_fetch", side_effect=lambda a, n, *x, **k: (root / n).touch() or root / n),
+                mock.patch.object(hy4_flash, "missing_pack", return_value=[]),
+                mock.patch.object(hy4_gguf, "verify_engram_gguf", return_value={}),
+                mock.patch.object(hy4_flash.subprocess, "check_output", return_value="2027\n"),
+                mock.patch.object(hy4_flash, "config", side_effect=lambda s, r: plans.append(s) or (_ for _ in ()).throw(Planned())),
+            ):
+                stack.enter_context(cm)
+            setup.credit_running_strata_vram(found, running_models=["hy4-flash"])
+            with self.assertRaises(Planned):
+                setup.install_hy4_flash_gguf(a, "hy4-flash", "GSQ-RCO-Q3_K_S", found[0], False, False, None, (), 8080, 128.0, None)
+        self.assertEqual(plans[0].context, 131072)
+        self.assertGreater(plans[0].expert_vram, 10.0)
 
 
 if __name__ == "__main__":

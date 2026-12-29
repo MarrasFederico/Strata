@@ -890,6 +890,14 @@ def test_hy4_flash_uses_free_memory_without_changing_physical_gpu_identity():
     assert hy4_flash.is_48g_4090(card)
 
 
+def test_hy4_flash_counts_the_running_strata_model_as_free_only_when_setup_credits_it():
+    card = dict(index=0, vendor="nvidia", name="NVIDIA GeForce RTX 5090", vram_gb=31.8, driver="620")
+    with mock.patch.object(hy4_flash.subprocess, "check_output", return_value="2027\n"):
+        assert hy4_flash.available_vram_gib(card) == 2027 / 1024
+        assert hy4_flash.available_vram_gib({**card, "own_strata_vram_gb": 20.0}) == 2027 / 1024 + 20.0
+        assert hy4_flash.available_vram_gib({**card, "own_strata_vram_gb": 29.6}) == pytest.approx(31.8 - 0.62)
+
+
 @pytest.mark.parametrize("name,kv,context,expected_pool", [
     # 30x512 SWA ring KV at 20K positions saves ~0.63 GiB over full 42-layer KV while keeping the A40/A6000 safety margin
     ("NVIDIA A40", "fp16", 20000, 31.35),
