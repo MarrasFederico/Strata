@@ -3441,7 +3441,14 @@ class Runner:
         self.repair_hip_card(base_path, base)                # an AMD config that lost its card: the engine package says which one runs it, before anything is saved (f-gpukey's rule, for the launch too)
         if base.get("arch") == "hy4-flash":
             from strata_control import hy4_flash
-            hy4_flash.defaults(self.s, self.catalog.computer(), self.catalog.src)
+            from strata_control.discovery import _flag_value
+            named = self.s.model_path
+            try:
+                # a model from the list names no path: its files are the ones setup wrote into the run config
+                self.s.model_path = named or _flag_value(base.get("args") or [], "--native")
+                hy4_flash.defaults(self.s, self.catalog.computer(), self.catalog.src)
+            finally:
+                self.s.model_path = named
         try:
             previous = read_config(launch_dir() / f"{self.name}.json")
         except (OSError, ValueError):                        # no earlier launch of this name, or an unreadable file: nothing to keep from it

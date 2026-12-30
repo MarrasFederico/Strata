@@ -9,7 +9,7 @@ from strata_cli.launch import settings as S
 from strata_cli.launch.catalog import Computer
 from strata_cli.launch.cmd import _cfg_context, add_parsers, settings_from_args
 from strata_cli.launch.runner import Runner, apply_choices, read_config, files_present
-from strata_control import engine_component as ec, hy4_flash, models
+from strata_control import engine_component as ec, hy4_flash, hy4_gguf, models
 from tests.terminal.launch_support import Home, catalog
 from tests.terminal.test_models import gguf_fixture
 
@@ -907,3 +907,41 @@ def test_plan_pool_fits_where_the_peak_was_measured(name, kv, context, expected_
     if "A40" in name or "A6000" in name:
         # 45.0 GiB card, SWA ring fp16 peak is ~0.63 GiB lower than full-KV 13.87 GiB: at least 0.3 GiB of slack
         assert s.expert_vram + 13.24 <= 45.0 - 0.3
+
+
+@pytest.mark.parametrize("vision,mode", [(None, "gpu"), ("on", "gpu"), ("gpu", "gpu"), ("cpu", "cpu")])
+def test_listed_model_with_pictures_uses_the_files_of_its_run_config(vision, mode):
+    """A model chosen from the list names no --model-path (#12458): the picture shard is looked up beside the model setup installed."""
+    with Home() as home:
+        cat = catalog()
+        folder = home.base / "models"
+        folder.mkdir()
+        model, shard = folder / "model.gguf", folder / hy4_gguf.VISION_FILE
+        model.write_bytes(gguf_fixture(architecture="hy_v4_flash", expert_type=12))
+        shard.write_bytes(b"GGUF")
+        pack = home.base / "pack"
+        for name in hy4_flash.PACK_FILES:
+            p = pack / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("fixture")
+        exe = home.base / "strata"
+        exe.write_bytes(b"\0HY4_FLASH_EXPERT_HOST mode=\0hy4-flash requires a hy_v4_flash mmproj GGUF\0")
+        exe.chmod(0o700)
+        with mock.patch.object(cat, "computer", return_value=computer()), \
+             mock.patch.object(ec, "detect_backend", return_value=("cuda", "fixed for the test")), \
+             mock.patch.object(models, "hy4_gguf_runs_here", return_value=True), \
+             mock.patch.object(hy4_flash, "installed_engine", return_value=exe), \
+             mock.patch.object(hy4_flash, "_source_builds", return_value=[]):
+            setup = S.LaunchSettings(family="hy4-flash", model="Q4_K_M", model_path=str(model), pack_path=str(pack),
+                                     engine_path=str(exe), context=8192, expert_vram=24, vision="gpu")
+            hy4_flash.defaults(setup, cat.computer(), cat.src)
+            base = home.base / "strata-hy4-flash-q4_k_m.json"
+            base.write_text(json.dumps(hy4_flash.config(setup, cat.src)))
+            s = S.LaunchSettings(name="listed", family="hy4-flash", model="Q4_K_M", context=8192, expert_vram=24, vision=vision)
+            runner = Runner(s, catalog=cat)
+            assert runner.resolved_vision() == (vision or "on")
+            args = read_config(runner.build_config(base))["args"]
+        assert args[args.index("--native") + 1] == str(model)
+        assert args[args.index("--vision-shard") + 1] == str(shard)
+        assert args[args.index("--vision-mode") + 1] == mode
+        assert s.model_path is None and not S.is_hy4_gguf_local(s)
