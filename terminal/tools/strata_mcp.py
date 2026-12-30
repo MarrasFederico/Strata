@@ -972,6 +972,7 @@ class Strata:
             context=int(ctx or glimmer_family.DEFAULT_CONTEXT),
             is_uma=is_uma, sm_major=sm_major, gpus=n_gpus,
             vision=bool(vision), kv=kv, backend=backend, feed=self.nemochonk_feed(),
+            dedicated_gb=float((uma or {}).get("dedicated_gb") or 0.0) if not uni else 0.0,
         )
 
     def glimmer_size(self, family, model) -> dict | None:

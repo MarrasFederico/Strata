@@ -18039,7 +18039,8 @@ def install_glimmer(a, family, gpu, hip, amd, cuda_tk, multi, port, ram, adopted
         menu = list(glimmer_family.BUILDS)
         magenta, reset = menu_colour("35")
         for i, b in enumerate(menu, 1):
-            row = glimmer_fit.fit_row(b, vram_gb, ram_gib, is_uma=is_uma, sm_major=sm_major, gpus=n_gpus, backend=backend)
+            row = glimmer_fit.fit_row(b, vram_gb, ram_gib, is_uma=is_uma, sm_major=sm_major, gpus=n_gpus, backend=backend,
+                                      dedicated_gb=float(g.get("dedicated_gb") or 0.0))
             dl_gb = sum((glimmer_family.size_of(n) or 0) for n in glimmer_family.files_of(b, vision=True, dflash=True)) / 1e9
             fit_tag = "may run slower" if (row["mode"] == "hybrid_cpu_ffn" or not row["feasible"]) else "fits"
             rec_tag = "   (recommended)" if b == rec_model else ""

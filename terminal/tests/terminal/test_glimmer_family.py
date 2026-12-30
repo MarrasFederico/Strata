@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -15,6 +16,7 @@ from strata_control import glimmer_fit as fit  # noqa: E402
 from strata_control import models as ctrl_models  # noqa: E402
 from strata_control import shape_engine  # noqa: E402
 from serve import glimmer_dialect, glimmer_images, glimmer_kind  # noqa: E402
+from tools import strata_mcp  # noqa: E402
 
 
 def test_single_line_repo_constants_and_catalog():
@@ -322,3 +324,19 @@ def test_glimmer_slot_cache_mib_forwarding(tmp_path):
     assert lp[lp.index("--slot-cache-mib") + 1] == "4096"
     lp_off = fit.launch_plan(m, 24.0, 64.0, slot_cache_mib=0, vision=False)
     assert "--slot-cache-mib" not in lp_off
+
+
+def test_uma_fit_counts_the_bios_carveout():
+    # #12399: Strix Halo with 128 GB split 96 GB to the GPU, 32 GB left to the OS; vram_gb is the carve-out plus the shared half
+    card = {"vendor": "amd", "arch": "gfx1151", "uma": True, "dedicated_gb": 96.0, "shared_gb": 16.0, "vram_gb": 112.0}
+    host = SimpleNamespace(nemochonk_feed=lambda: None)
+    row = strata_mcp.Strata.glimmer_fit_row(host, "Q8_0", 32.0, [card])
+    assert row["unified"] is True and row["recommended"] is True and row["feasible"] is True
+
+    # a small carve-out: only the RAM the OS sees is left, and Q8_0 with its companions does not fit in 32 GB
+    small = {**card, "dedicated_gb": 0.5, "vram_gb": 16.5}
+    assert strata_mcp.Strata.glimmer_fit_row(host, "Q8_0", 32.0, [small])["feasible"] is False
+
+    # one pool already counted as RAM (Apple): unchanged
+    mac = {"vendor": "apple", "unified_gb": 32.0}
+    assert strata_mcp.Strata.glimmer_fit_row(host, "Q8_0", 32.0, [mac])["feasible"] is False

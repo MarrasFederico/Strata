@@ -221,8 +221,10 @@ def fit_row(
     kv: str | None = None,
     backend: str = "cuda",
     feed=None,
+    dedicated_gb: float = 0.0,
 ) -> dict:
-    """Catalog fit row for `strata_mcp.py` & `app/host/` (keys pinned by `GLIMMER_ROW_KEYS`)."""
+    """Catalog fit row for `strata_mcp.py` & `app/host/` (keys pinned by `GLIMMER_ROW_KEYS`).
+    dedicated_gb: an APU's BIOS carve-out, which the system RAM does not include (#12399)."""
     b = fam.resolve_build(build) or fam.DEFAULT_BUILD
     p = plan(
         vram_gb,
@@ -251,7 +253,7 @@ def fit_row(
         vram_use = round(need_vram, 1)
         ram_use = round(vis_ram, 1)
         hybrid = False
-        feasible = need_vram <= max(float(ram_gb) - 4.0, 0.0)
+        feasible = need_vram <= max(float(ram_gb) + float(dedicated_gb or 0.0) - 4.0, 0.0)
     elif need_vram <= usable_vram:
         vram_use = round(need_vram, 1)
         ram_use = round(vis_ram + (0.2 if p.host_selector == "1" else 0.0), 1)

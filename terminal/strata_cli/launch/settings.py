@@ -672,6 +672,7 @@ def check_glimmer(s: LaunchSettings, *, vram_gb: float | None, ram_gb: float | N
             draft=(True if s.mtp == "on" else False if s.mtp == "off" else None),
             kv=s.kv if s.kv in glimmer_family.KV_FORMATS else None,
             backend=backend,
+            dedicated_gb=next((float(c.get("dedicated_gb") or 0.0) for c in (cards or []) if c.get("uma")), 0.0),
         )
         if not row["feasible"]:
             out.append(Notice("warn", f"Meta Muse-Glimmer 1.5 {build}: may exceed available VRAM + RAM.", "Try GSQ-RCO-IQ2_XS or a smaller context."))
