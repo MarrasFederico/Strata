@@ -4632,14 +4632,21 @@ def download(url, dst: Path, what=None, mirrors: tuple = (), expect: tuple | Non
             ok(f"{what or dst.name} is already here (checked)")
             return
     bad = dst.with_name(dst.name + ".bad")
-    if pin_here and not dst.exists() and bad.is_file():
-        # an earlier run kept this file as .bad (keep_bad): hash it again before anything is downloaded; if it matches the pin now it is the file
-        if bad.stat().st_size == pin_here[0] and _hash_file(bad, pin_here[0]) == pin_here[1]:
+    if pin_here and not dst.exists() and bad.is_file() and bad.stat().st_size == pin_here[0]:
+        # A retained shard can also be one of the earlier revisions accepted by verify_sha256.
+        size, sha = pin_here
+        digest, read = _hash_file_count(bad, size)
+        if read == size and (digest == sha or digest in also):
             os.replace(bad, dst)
             _cleanup_stale_part(dst)
-            mark(dst, f"sha256 {pin_here[1]}")
+            if digest != sha and also_note:
+                say(also_note)
+            mark(dst, f"sha256 {digest}")
             ok(f"{what or dst.name} is already here (checked)")
             return
+        expected = sha + (f" (also accepted: {', '.join(also)})" if also else "")
+        warn(f"Could not recover {bad.name} after reading {read:,} of {size:,} bytes. "
+             f"Computed SHA-256 {digest}, expected {expected}.")
     if url.startswith(("http://", "https://")) and not dst.exists():
         # #10926: reuse an already-downloaded file from the local Hugging Face Hub cache (read-only; never writes there)
         from strata_control import discovery as _disc
@@ -4970,7 +4977,7 @@ def verify_label(name: str) -> str:
 HASH_PROGRESS_FROM = 1 << 30    # a check of a file at least this big shows its progress (the tests lower it)
 
 
-def _hash_file(s: Path, size: int, clock=time.time) -> str:
+def _hash_file_count(s: Path, size: int, clock=time.time) -> tuple[str, int]:
     h = hashlib.sha256()
     seen, last = 0, 0.0
     big = size >= HASH_PROGRESS_FROM
@@ -4989,7 +4996,11 @@ def _hash_file(s: Path, size: int, clock=time.time) -> str:
     if big:
         print(f"\r  checking {s.name}: {progress_figures(seen, size)}   ")
         progress_event(label, seen, size)                        # the last one: always sent
-    return h.hexdigest()
+    return h.hexdigest(), seen
+
+
+def _hash_file(s: Path, size: int, clock=time.time) -> str:
+    return _hash_file_count(s, size, clock)[0]
 
 
 def own_gguf_is_whole(path: Path) -> bool:
