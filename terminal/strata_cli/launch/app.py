@@ -54,6 +54,7 @@ class Ctx:
     engine_flags: list[str] | None = None
     _adv: list | None = None
     _help: str | None = None
+    _shape_exe: tuple | None = None         # (what it was read from, the program) of shape_engine_exe
     _help_exe: str | None = None             # the engine whose --help _help is: read once per engine, not again on every edit (#5940)
     _cmd: tuple | None = None                # (the choices and base config it was worked out for, the engine command): see command_text
     probe_offline: bool = False              # S6: ask once, in the background, whether the download hosts answer (only the real launch screens turn this on)
@@ -296,8 +297,28 @@ class Ctx:
         except (OSError, ValueError):
             return None
 
+    def shape_engine_exe(self) -> str | None:
+        """The program a run config names in a model shape's own engine (Qwen4, Hy4, NemoChonk ...), None for the Strata engine
+        or when that engine is not installed. Asked again only when the config or the components folder changed."""
+        try:
+            from strata_control import engine_component as ec
+            cfg = self.base_config() or {}
+            ref = cfg.get("exe")
+            if ec.reference_component(ref) in ("", ec.COMPONENT_ID):
+                return None
+            key = (ref, cfg.get("backend"), ec.cuda_devices_of_config(cfg), self.catalog.engine_world())
+            if self._shape_exe is None or self._shape_exe[0] != key:
+                self._shape_exe = (key, ec.expand(ref, cfg, full=False))
+            return self._shape_exe[1]
+        except Exception:                                    # noqa: BLE001
+            return None
+
     def engine_exe(self) -> str | None:
-        """The installed engine's program, from the report the Catalog keeps: the packages are walked once, not once per screen."""
+        """The program of the engine that runs these choices: the model's own when its run config names one, else the Strata engine's,
+        from the report the Catalog keeps: the packages are walked once, not once per screen."""
+        own = self.shape_engine_exe()
+        if own:
+            return own
         try:
             rep = self.catalog.engine_report() if hasattr(self.catalog, "engine_report") else None
             if rep is None:                                      # a stand-in catalog in a test: ask the Control directly
