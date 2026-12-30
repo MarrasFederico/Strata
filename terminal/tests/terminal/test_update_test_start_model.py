@@ -42,6 +42,16 @@ class DiscoverRunConfigCase(unittest.TestCase):
         deep = self.config("deepseek", exe="x", arch="deepseek41")
         self.assertIsNone(self.discover(("deepseek-v4.1-flash", deep)))
 
+    def test_glimmer_is_not_a_probe_for_the_general_engine(self):
+        glimmer = self.config("glimmer", arch="muse-glimmer", exe="component:strata-engine")
+        qwen = self.config("qwen", exe="strata")
+        self.assertIsNone(self.discover(("glimmer", glimmer)))
+        self.assertEqual(self.discover(("glimmer", glimmer), ("qwen", qwen)), Path(qwen))
+
+    def test_glimmer_is_recognised_by_its_exe_alone(self):
+        glimmer = self.config("glimmer", exe=r"C:\shapes\glimmer\engine\strata-glimmer.exe")
+        self.assertEqual(updater._config_component_id(glimmer), "strata-glimmer")
+
     def test_other_and_unreadable_configs_are_still_used(self):
         qwen = self.config("qwen", exe="C:/e/engine/strata.exe")
         broken = self.root / "strata-broken.json"

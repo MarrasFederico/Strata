@@ -1252,6 +1252,8 @@ def _config_component_id(source) -> str:
         return "strata-ling32"
     if exe_base.startswith("strata-nemochonk"):
         return "strata-nemochonk"
+    if exe_base.startswith("strata-glimmer"):
+        return "strata-glimmer"
     if exe_base.startswith("strata-dsv41"):
         return "strata-dsv41"
     arch = str(cfg.get("arch") or "").strip().lower()
@@ -1263,6 +1265,8 @@ def _config_component_id(source) -> str:
         return "strata-ling32"
     if arch == "nemochonk":
         return "strata-nemochonk"
+    if arch == "muse-glimmer":
+        return "strata-glimmer"
     if arch in ("deepseek41", "deepseek4", "deepseek-v4.1-flash"):
         return "strata-dsv41"
     if arch == "qwen4exp_q4_lite":                       # Qwen4-35B-A3B: the shape engine of q4_lite (strata_control/qwen4_family.py COMPONENT)
