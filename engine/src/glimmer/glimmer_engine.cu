@@ -1592,10 +1592,11 @@ struct GlimmerEngine::Impl {
     // restore the live SWA window instead of wiping the entire prefix cache to 0.
     struct SwaHostCheckpoint {
         SwaCheckpointRange range{};
+        int rows = 0;            // rows stored per layer; `range` can shrink, the layout does not
         size_t row_bytes = 0;
         std::vector<uint8_t> k_data;
         std::vector<uint8_t> v_data;
-        void clear() { range = {}; row_bytes = 0; k_data.clear(); v_data.clear(); }
+        void clear() { range = {}; rows = 0; row_bytes = 0; k_data.clear(); v_data.clear(); }
         bool covers(int matched, int sw_win) const noexcept {
             return !k_data.empty() && !v_data.empty() && range.covers(matched, sw_win);
         }
@@ -1606,12 +1607,6 @@ struct GlimmerEngine::Impl {
     void clear_swa_checkpoints() {
         swa_ckpt[0].clear();
         swa_ckpt[1].clear();
-    }
-
-    bool can_restore_swa_checkpoint(int raw_matched) const noexcept {
-        if (!swa_ckpt_allowed || paged_batch_active || raw_matched <= 0) return false;
-        return swa_ckpt[1].covers(raw_matched, target_sw_win) ||
-               swa_ckpt[0].covers(raw_matched, target_sw_win);
     }
 
     void save_swa_checkpoint(int slot, int anchor_pos) {
@@ -1671,6 +1666,7 @@ struct GlimmerEngine::Impl {
             }
             ++sw_i;
         }
+        ck.rows = rows;
         ck.row_bytes = rb;
         ck.range = SwaCheckpointRange{anchor_pos, oldest};
     }
@@ -1686,10 +1682,9 @@ struct GlimmerEngine::Impl {
         const int earliest = std::max(0, matched + 1 - target_sw_win);
         const int rows = matched - earliest;
         if (rows <= 0) return true;
-        const int ck_rows = ck->range.anchor_pos - ck->range.oldest_pos;
         const int src_off = earliest - ck->range.oldest_pos;
         const size_t rb = ck->row_bytes;
-        const size_t layer_bytes = static_cast<size_t>(ck_rows) * rb;
+        const size_t layer_bytes = static_cast<size_t>(ck->rows) * rb;
         const int d0 = earliest % ring_cap;
         const int n1 = std::min(rows, ring_cap - d0);
         const int n2 = rows - n1;
@@ -2176,6 +2171,7 @@ struct GlimmerEngine::Impl {
     }
 
     void note_target_kv_write(int pos0, int T) {
+        for (auto& ck : swa_ckpt) ck.range.rewritten_from(pos0);
         const int cap = active_target_swa_ring_cap();
         if (cap > 0 && T > 0) {
             const int64_t evicted = static_cast<int64_t>(pos0) + T - cap;
@@ -9318,8 +9314,11 @@ int GlimmerEngine::match_cached_prefix(const std::vector<int32_t>& expanded_ids,
         impl_->target_sw_win, impl_->active_target_swa_ring_cap(), impl_->target_swa_oldest);
     if (matched == 0 && !impl_->kv_corrupted && reuse_prefix && !impl_->paged_batch_active) {
         const int raw = match_target_prefix_raw(impl_->cached_prompt, expanded_ids, true, clamp_fn);
-        if (raw > 0 && impl_->can_restore_swa_checkpoint(raw)) {
+        // The caller continues at an explicit pos0, which needs the SWA rows back in the live ring (#12445).
+        if (raw > 0 && impl_->restore_swa_checkpoint_for(raw)) {
             matched = raw;
+            impl_->cached_prompt.resize(static_cast<size_t>(raw));
+            impl_->kv_valid_end = raw;
         }
     }
     if (matched > 0 && impl_->paged_batch_active) {

@@ -203,6 +203,12 @@ void test_dflash_rollback_and_swa_ring_policy() {
         const int rawC = match_target_prefix_raw(pA, pC, true, nullptr);
         CHECK(rawC == kPrefix && ckpt0.covers(rawC, kTargetSw),
               "Task C must still hit 18,000 via retained base SWA checkpoint");
+        // Task B rewrites the KV from 18,000 on: the checkpoint keeps only the shared rows.
+        ckpt0.rewritten_from(kPrefix);
+        CHECK(ckpt0.covers(kPrefix, kTargetSw), "a rewrite at the prefix end must keep the shared rows");
+        CHECK(!ckpt0.covers(kPrefix + 1, kTargetSw), "rows of the replaced branch must not be restored");
+        ckpt0.rewritten_from(0);
+        CHECK(!ckpt0.valid(), "a new conversation must drop the checkpoint");
     }
 
     // Continuation validation checks

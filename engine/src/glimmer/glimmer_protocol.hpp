@@ -887,6 +887,8 @@ struct SwaCheckpointRange {
     int anchor_pos = 0;
     int oldest_pos = 0;
     bool valid() const noexcept { return anchor_pos > oldest_pos; }
+    // The KV from `pos` on is being rewritten: rows saved from there belong to other tokens.
+    void rewritten_from(int pos) noexcept { anchor_pos = std::min(anchor_pos, pos); }
     bool covers(int matched, int target_sw_win) const noexcept {
         if (!valid() || matched <= 0 || matched > anchor_pos) return false;
         const int64_t earliest = std::max<int64_t>(
