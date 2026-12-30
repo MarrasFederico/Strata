@@ -449,6 +449,12 @@ API without the engine or the vision encoder. The first generation request or `P
 `application/json` and no foreign browser Origin, and return **409** while a request is active or queued). `/api/health`
 aliases `/health`, and `/v1/status` exposes `loaded` and `auto_load`.
 
+**Desktop Local Sharing.** Start the model in Desktop with **Load on first request** enabled. This starts its server
+and defers loading the weights until a request arrives. Use the model ID returned by `GET /v1/models` on the sharing
+address. **Unload after idle seconds** keeps the server running so the next request can reload the weights.
+Choosing **Unload** in Desktop stops the instance. If no instances remain, `/v1/models` returns an empty list and
+a chat request naming the stopped model returns HTTP 409. Start the model in Desktop again to make it available.
+
 **Giving part of the VRAM back while it keeps serving** (opt-in, one NVIDIA GPU, [VRAM_ELASTIC.md](VRAM_ELASTIC.md)). With
 `"vram_elastic": true` (engine flag `--vram-elastic`) the expert cache is allocated in 512 MiB segments
 (`"vram_segment_mib"`). `POST /v1/vram` with `{"reserve_mib": 8000}` shrinks it between requests until that much VRAM is free;
