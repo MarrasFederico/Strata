@@ -16,6 +16,7 @@ from strata_control import engine_component
 from strata_control import reader_room
 from strata_control import hipblaslt_tuning
 
+from serve import nemochonk_kind
 from serve.server_parts.base import LOOPBACK_NAMES
 
 
@@ -592,6 +593,10 @@ def sampling_defaults_from_config(cfg: dict) -> dict:
         elif key == "repetition_penalty":
             if not number or value <= 0:
                 raise SystemExit(f"[strata] config sampling.repetition_penalty={value!r}: expected a number > 0 (1 = off)")
+            if value != 1 and nemochonk_kind.is_nemochonk(cfg):
+                # A penalty saved for another model would fail even the one-token readiness probe (#12672).
+                print(f"[strata] config sampling.repetition_penalty={value!r}: unsupported by NemoChonk, ignored", flush=True)
+                continue
             out[key] = float(value)
         elif key == "penalty_last_n":
             if not number or value != int(value) or value < 0:

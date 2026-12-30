@@ -452,6 +452,20 @@ class NemochonkServeE2E(unittest.TestCase):
             events = post_sse(f"{h.base}/v1/responses", body)
             self.assertIn("response.completed", [e.get("type") for e in events])
 
+    def test_saved_repetition_penalty_does_not_break_the_readiness_probe(self):
+        cfg = {"sampling": {"temperature": 0.75, "repetition_penalty": 1.1}}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td, Harness(Path(td), ["x" + EOS, "hi" + EOS], cfg_extra=cfg) as h:
+            url = f"{h.base}/v1/chat/completions"
+            base = {"messages": [{"role": "user", "content": "hi"}]}
+            post_json(url, {**base, "max_tokens": 1, "temperature": 0})
+            post_json(url, base)
+            self.assertIn("temperature=0.75", h.gens()[1][0])
+            for key in ("repetition_penalty", "repeat_penalty"):
+                code, err = post_error(url, {**base, key: 1.1})
+                self.assertEqual(code, 400)
+                self.assertIn("repetition_penalty", json.dumps(err))
+            self.assertEqual(len(h.gens()), 2)
+
     def test_refusals_are_400s_and_nothing_is_sent_to_the_engine(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td, Harness(Path(td), ["x" + EOS]) as h:
             base = {"messages": [{"role": "user", "content": "hi"}]}
