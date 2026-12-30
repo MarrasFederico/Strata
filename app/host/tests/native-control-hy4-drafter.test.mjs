@@ -219,3 +219,21 @@ test('MTP-less Hy4.1-Flash GGUF refuses MTP load and falls back Auto to Off when
   assert.equal(launch.args.includes('--mtp'), false);
   assert.equal(launch.args.includes('--draft-model'), false);
 });
+
+test('saving Hy4 GGUF context keeps the engine spelling of the 8-bit KV choice', async t => {
+  const f = nativeFixture();
+  t.after(() => f.cleanup());
+  const {id, configPath} = addHy4Model(f, {
+    args: ({trunk}) => ['--native', trunk, '--context', '65536', '--kv', 'q8_0'],
+  });
+  const config = JSON.parse(readFileSync(configPath, 'utf8'));
+  writeFileSync(configPath, JSON.stringify({...config, args_written: config.args, auto_args: config.args}));
+  await f.control.refresh(true);
+  f.control.saveRunSettings(id, {context: 262144, kv: 'int8'});
+  const saved = JSON.parse(readFileSync(configPath, 'utf8'));
+  for (const args of [saved.args, saved.args_written]) {
+    assert.equal(args[args.indexOf('--context') + 1], '262144');
+    assert.equal(args[args.indexOf('--kv') + 1], 'q8_0');
+  }
+  assert.deepEqual(saved.auto_args, config.args);
+});

@@ -87,3 +87,10 @@ test('source-checkout metadata keeps the installer-provided KV value',async()=>{
   assert.equal(readFileSync(path,'utf8'),original);
  }finally{await f.cleanup();}
 });
+
+test('Hy4 GGUF restores native KV names as desktop choices',async()=>{
+ for(const [format,choice] of [['q8_0','int8'],['q8','int8'],['int8','int8'],['f16','fp16'],['fp16','fp16']]){
+  const model=await installedKv({arch:'hy4-flash',args:['--kv',format]},{family:'hy4-flash'});
+  assert.equal(model.kv,choice);
+ }
+});

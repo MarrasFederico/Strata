@@ -106,16 +106,18 @@ export function withKv(config, kv) {
       : GENERAL_KV_VALUES;
     if (!allowed.includes(raw)) throw new Error(`Unsupported KV cache format: ${kv}`);
   }
+  // Hy4 GGUF calls the desktop's int8 choice q8_0 on the command line.
+  const value = clear ? null : isHy4Gguf(config) && raw === 'int8' ? 'q8_0' : raw;
   const currentArgs = Array.isArray(config.args) ? config.args.map(String) : [];
   const next = { ...config };
-  next.args = replaceFlagInArgs(currentArgs, ['--kv'], '--kv', clear ? null : raw);
+  next.args = replaceFlagInArgs(currentArgs, ['--kv'], '--kv', value);
   if (Array.isArray(config[USER_KEY])) {
     const cleaned = stripFlags(config[USER_KEY], ['--kv']);
     if (cleaned.length) next[USER_KEY] = cleaned;
     else delete next[USER_KEY];
   }
   if (Array.isArray(config[WRITTEN_KEY])) {
-    next[WRITTEN_KEY] = replaceFlagInArgs(config[WRITTEN_KEY], ['--kv'], '--kv', clear ? null : raw);
+    next[WRITTEN_KEY] = replaceFlagInArgs(config[WRITTEN_KEY], ['--kv'], '--kv', value);
   }
   return next;
 }

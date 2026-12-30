@@ -126,7 +126,10 @@ function savedKv(config,model,catalog){
  const family=catalog?.families?.find(f=>(f.sizes??[]).some(s=>s.id===model))?.family;
  if (family === 'glimmer' || (family === 'hy4-flash' && isHy4Gguf(config))) {
   const kv = flagValue(mergeUserArgs(config.args, captureUserArgs(config)), '--kv');
-  return (family === 'glimmer' ? GLIMMER_KV_FORMATS : ['fp16', 'int8']).includes(kv) ? kv : undefined;
+  if (family === 'glimmer') return GLIMMER_KV_FORMATS.includes(kv) ? kv : undefined;
+  if (kv === 'q8_0' || kv === 'q8' || kv === 'int8') return 'int8';
+  if (kv === 'f16' || kv === 'fp16') return 'fp16';
+  return undefined;
  }
  if(!['qwen','swift','coder','unsloth','gyro'].includes(family)||(config.arch&&config.arch!=='qwen4exp'))return undefined;
  for(const args of [config.args,config[USER_KEY]])if(args!==undefined&&(!Array.isArray(args)||args.some(a=>typeof a!=='string')))return undefined;
