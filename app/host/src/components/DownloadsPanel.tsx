@@ -266,7 +266,7 @@ function groupDownloads(items: DownloadItem[], jobs: NativeJob[]) {
   const preparing = transfers.filter(j => j.state === 'running');
   // A later job for this exact build supersedes an old failure. Do not
   // match unregistered local builds to the official version by quant.
-  const interrupted = transfers.filter((j, i) => j.state === 'error' && !transfers.slice(i + 1).some(next =>
+  const interrupted = transfers.filter((j, i) => j.state === 'error' && !j.dismissed && !transfers.slice(i + 1).some(next =>
       next.kind === j.kind && j.catalogId && next.catalogId === j.catalogId));
   const queue: DownloadItem[] = [], issues: DownloadItem[] = [], history: DownloadItem[] = [];
   const titles = new Set<string>(), duplicates = new Set<string>();
@@ -333,6 +333,13 @@ function DownloadsList({ groups, downloads, nativeStale, onBrowse, onLocate, onR
   const [expanded, setExpanded] = useState<boolean>();
   const [sourceOpen, setSourceOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [dismissing, setDismissing] = useState('');
+  async function dismissInstall(id: string) {
+    setDismissing(id);
+    try { await nativeAction(`operations/${encodeURIComponent(id)}/dismiss`); }
+    catch (e) { pushToast('error', tr('Something went wrong.'), String(e)); }
+    finally { setDismissing(''); }
+  }
   const stale = downloads.status === 'error';
   const queued = queue.length + preparing.length;
   const showHistory = expanded ?? (!queued && !problems);
@@ -388,7 +395,9 @@ function DownloadsList({ groups, downloads, nativeStale, onBrowse, onLocate, onR
               </div>
             </div>
             <div className="dl-actions">
-              <Btn size="sm" disabled={nativeStale} onClick={() => onReview(job)}>{tr('Review and retry')}</Btn>
+              {job.kind === 'install' && <Btn size="sm" variant="ghost" disabled={nativeStale || !!dismissing}
+                aria-label={tr('Dismiss {0}', [name])} onClick={() => void dismissInstall(job.id)}>{tr('Dismiss')}</Btn>}
+              <Btn size="sm" disabled={nativeStale || dismissing === job.id} onClick={() => onReview(job)}>{tr('Review and retry')}</Btn>
             </div>
           </li>;
         })}

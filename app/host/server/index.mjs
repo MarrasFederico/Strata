@@ -1859,6 +1859,8 @@ async function api(req, res, path, method, url) {
   if(path==='/api/native/tune/undo'&&method==='POST'){const body=await readBody(req);return json(res,200,await native.tunePresets.undoFor({model:body.model,resourceProfile:body.resourceProfile,vision:body.vision}));}
   const tunePreset=/^\/api\/native\/tune\/presets\/([0-9a-f]{8,32})\/(apply|rename|delete|undo)$/.exec(path);
   if(tunePreset&&method==='POST')return send(await native.tunePresets.action(tunePreset[2],tunePreset[1],await readBody(req)));
+  const dismissInstall=/^\/api\/native\/operations\/([a-z0-9-]+)\/dismiss$/.exec(path);
+  if(dismissInstall&&method==='POST')return send(native.dismissInstall(dismissInstall[1]));
   const nativeOperation=/^\/api\/native\/operations\/([a-z0-9-]+)\/cancel$/.exec(path);
   if(nativeOperation&&method==='POST')return send(await native.cancel(nativeOperation[1]));
   const nativeInstance=/^\/api\/native\/instances\/([a-z0-9-]+)\/(unload|default)$/.exec(path);

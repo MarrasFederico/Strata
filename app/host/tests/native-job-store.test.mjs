@@ -95,6 +95,28 @@ test('real controller polling survives the exact filesystem failure and still pu
   await controller.close();
 });
 
+test('dismissing a failed install persists for just that job and keeps its history', async () => {
+  const directory = fs.mkdtempSync(join(root, 'dismiss-'));
+  const jobs = [
+    {id:'local', kind:'install', state:'error', error:'Import failed'},
+    {id:'other', kind:'install', state:'error'},
+    {id:'ready', kind:'install', state:'done'},
+    {id:'load', kind:'load', state:'error'},
+  ];
+  fs.writeFileSync(join(directory, 'native-jobs.json'), JSON.stringify(jobs));
+  const open = () => createNativeControl({directory, defaultRepo:directory});
+  const controller = open();
+  try {
+    controller.dismissInstall('local');
+    for (const id of ['ready', 'load', 'missing']) assert.throws(() => controller.dismissInstall(id));
+    assert.deepEqual(controller.state().jobs, [{...jobs[0], dismissed:true}, ...jobs.slice(1)]);
+  } finally { await controller.close(); }
+  const reopened = open();
+  try {
+    assert.deepEqual(reopened.state().jobs, [{...jobs[0], dismissed:true}, ...jobs.slice(1)]);
+  } finally { await reopened.close(); }
+});
+
 test('an unexpected polling callback failure does not leave polling stuck or reject', async () => {
   const directory=fs.mkdtempSync(join(root,'boundary-'));
   let changes=0;

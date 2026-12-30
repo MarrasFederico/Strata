@@ -74,6 +74,11 @@ test('library, Chat and Discover keep launch, preparation and transfer approvals
         drafting:body.drafting==='off' ? {} : {needed:true,drafter:'mtp',gb:1},
         review:{directory:native.downloadDirectory,key:'proof',freeBytes:native.downloadFreeBytes}});
     }
+    if (path === '/api/native/operations/local-error/dismiss') {
+      assert.equal(req.method(), 'POST');
+      native.jobs.find(job => job.id === 'local-error').dismissed = true;
+      return respond({ok:true});
+    }
     if (path === '/api/native/operations') {
       operations.push(body);
       return route.fulfill({status:409,json:{error:'Fixture intercepted operation'}});
@@ -171,6 +176,20 @@ test('library, Chat and Discover keep launch, preparation and transfer approvals
   await button('Verify and copy').click();
   await page.getByText('Downloaded',{exact:true}).waitFor();
   assert.deepEqual(located,[request,{...request,confirm:'b'.repeat(64)}]);
+  // A local import can fail without a catalog id or a queued download to remove.
+  const beforeDismiss = operations.length;
+  native.jobs = [{id:'local-error',kind:'install',state:'error',model:'Local',error:'Import failed.'}];
+  await page.evaluate(async ()=>(await import('/src/lib/native.ts')).refreshNative(true));
+  const localFailure = page.locator('[data-download-id="install:local-error"]');
+  await localFailure.waitFor();
+  assert.match(await page.locator('[data-open-downloads]').first().getAttribute('title'), /Needs attention/);
+  const dismiss = localFailure.getByRole('button',{name:'Dismiss Local'});
+  assert.equal(await dismiss.count(),1);
+  await dismiss.click();
+  await localFailure.waitFor({state:'detached'});
+  assert.ok(await page.locator('.dl-list').evaluate(list => list === document.activeElement));
+  assert.doesNotMatch(await page.locator('[data-open-downloads]').first().getAttribute('title'), /Needs attention/);
+  assert.equal(operations.length,beforeDismiss);
   native.jobs = [{id:'interrupted',kind:'install',state:'error',catalogId:remote.id,model:remote.model,
     family:family.family,summary:'Interrupted',error:'Check the download.'}];
   await page.evaluate(async ()=>(await import('/src/lib/native.ts')).refreshNative(true));
