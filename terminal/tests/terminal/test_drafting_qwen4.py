@@ -79,6 +79,13 @@ class Qwen4Dflash2PinAndOfferTests(unittest.TestCase):
                 model,
             )
 
+    def test_sycl_auto_dflash2_distinguishes_alchemist_and_battlemage_on_xe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = _write_fake_gguf_exe(Path(tmp))
+            for devid, expected in (("0x56a0", False), ("0x56b0", False), ("0xe223", True)):
+                arch = drafting.sycl_arch_of_pci("xe", devid)
+                self.assertEqual(drafting.qwen4_sycl_auto_dflash2("sycl", [arch], engine=exe), expected, devid)
+
     def test_sycl_native_tier_explicit_pack(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             exe = _write_fake_gguf_exe(Path(tmp))

@@ -43,12 +43,14 @@ class IntelCardsAreToldByName(unittest.TestCase):
 
     def test_pci_ids(self):
         k = drafting.sycl_arch_of_pci
-        for devid in ("56a0", "56a1", "56a2", "56a5", "56a6", "5690", "5692", "0x56a1"):
-            self.assertEqual(k("i915", devid), "arc_a", devid)
+        for driver in ("i915", "xe"):
+            for devid in ("56a0", "56a1", "56a2", "56a5", "56a6", "5690", "5692", "0x56a1", "56be"):
+                self.assertEqual(k(driver, devid), "arc_a", (driver, devid))
+            for devid in ("56b0", "56bf"):
+                self.assertEqual(k(driver, devid), "arc_a_pro", (driver, devid))
         for devid in ("e20b", "e211", "e221", "e223"):
             self.assertEqual(k("xe", devid), "arc_b", devid)
-        self.assertEqual(k("i915", "56b0"), "arc_a_pro")
-        for driver, devid in (("i915", "4680"), ("i915", "a7a0"), ("xe", "7d55"), ("i915", "zz"), ("", "")):
+        for driver, devid in (("i915", "4680"), ("i915", "a7a0"), ("xe", "7d55"), ("", "56a0"), ("i915", "zz"), ("", "")):
             self.assertEqual(k(driver, devid), "intel_igpu", (driver, devid))
 
     def test_a_series_is_tested_and_the_rest_is_not(self):

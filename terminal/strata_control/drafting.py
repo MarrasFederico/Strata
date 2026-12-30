@@ -138,18 +138,18 @@ def sycl_arch_of_name(name: str) -> str:
 
 
 def sycl_arch_of_pci(driver: str, devid: str) -> str:
-    """The class of an Intel card from its Linux driver and PCI device id (strata_control/intel_spec.py's cards): i915 ids 0x56A0.. are Alchemist, 0x56B0.. the Pro
-    A-series, xe ids 0xE2xx Battlemage."""
+    """Classify Alchemist and Arc Pro A-series under either i915 or xe, and Battlemage under xe."""
     try:
         n = int(str(devid).lower().replace("0x", ""), 16)
     except ValueError:
         return "intel_igpu"
     if driver == "xe" and 0xE200 <= n <= 0xE2FF:
         return "arc_b"
-    if driver == "i915" and (0x5690 <= n <= 0x56AF or n == 0x56BE):
-        return "arc_a"
-    if driver == "i915" and 0x56B0 <= n <= 0x56BF:
-        return "arc_a_pro"
+    if driver in ("i915", "xe"):
+        if 0x5690 <= n <= 0x56AF or n == 0x56BE:
+            return "arc_a"
+        if 0x56B0 <= n <= 0x56BF:
+            return "arc_a_pro"
     return "intel_igpu"
 
 
