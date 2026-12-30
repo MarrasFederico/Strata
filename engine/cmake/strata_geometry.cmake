@@ -80,6 +80,8 @@ if(STRATA_Q4S AND NOT STRATA_GEOMETRY_FILE AND STRATA_GEOMETRY STREQUAL "q4_lite
   set(STRATA_HAVE_Q4S_BUILD ON)
   add_compile_definitions(STRATA_HAVE_Q4S=1)
   message(STATUS "strata: Qwen4 .strata (Q4S) expert route compiled in (STRATA_HAVE_Q4S)")
+elseif(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP OR STRATA_HIP_GFX906)
+  message(STATUS "strata: Q4S inactive (requires STRATA_Q4S=ON and the built-in q4_lite geometry)")
 endif()
 
 if(_strata_geo_header)
