@@ -10,7 +10,7 @@ import { transform } from 'esbuild';
 
 const root = resolve(import.meta.dirname, '..');
 const { code } = await transform(readFileSync(resolve(root, 'src/lib/overlay-place.ts'), 'utf8'), { loader: 'ts', format: 'esm' });
-const { placeAnchored, measureScale, measureFrame, sane } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { placeAnchored, measureScale, measureFrame, pointerX, sane } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 const VIEWPORTS = [[1920, 1080], [1536, 864], [1280, 720], [1024, 700], [900, 600], [640, 480], [360, 640]];
 const SCALES = [0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];   // the "Interface size" choices (store.ts)
@@ -196,3 +196,20 @@ test('WebView2 122 and the current engine: the More menu at the foot of the side
   } finally { delete globalThis.document; delete globalThis.window; }
 });
 
+// #12442: Interface size 90% on the Linux AppImage. The bundled WebKitGTK 2.50.4 counts like WebView2 122 above: a plot 600 CSS px from the left and
+// 400 wide measures 600 and 400 at any zoom, while the pointer's clientX stays in screen pixels. WebKitGTK 2.52.6 reports both in screen pixels.
+test('a pointer over a plot reads the place under it at every Interface size, whichever way the engine counts', () => {
+  try {
+    for (const standard of [true, false]) for (const zoom of SCALES) {
+      const eng = fakeEngine({ zoom, standard, inner: { width: 1200, height: 700 } });
+      document.documentElement = { style: { zoom: zoom === 1 ? '' : String(zoom) } };   // as store.ts writes it
+      document.body = { appendChild() {} };
+      const left = eng.rect(600 * zoom), width = eng.rect(400 * zoom);
+      for (const at of [0, 0.25, 0.9, 1]) {
+        const clientX = (600 + 400 * at) * zoom;
+        const read = (pointerX(clientX) - left) / width;
+        assert.ok(Math.abs(read - at) < 1e-9, `${standard ? 'standard' : 'page pixels'} at ${zoom}: ${at} read as ${read}`);
+      }
+    }
+  } finally { delete globalThis.document; delete globalThis.window; }
+});

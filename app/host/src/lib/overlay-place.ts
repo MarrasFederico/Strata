@@ -139,3 +139,12 @@ export function measureFrame(host: HTMLElement = document.body): Frame {
 export function measureScale(host: HTMLElement = document.body): number {
     return measureFrame(host).scale;
 }
+
+/**
+ * A pointer event's `clientX` in the units `getBoundingClientRect()` uses. WebKitGTK 2.50 (the AppImage's) reports rectangles in the page's own
+ * pixels under a zoomed root, like Chromium before 128, but the pointer in screen pixels: at 90% a chart read a sample left of the mouse (#12442).
+ */
+export function pointerX(clientX: number): number {
+    const zoom = Number(document.documentElement.style.zoom) || 1;
+    return zoom === 1 ? clientX : clientX * measureScale() / zoom;
+}
