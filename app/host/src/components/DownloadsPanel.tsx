@@ -267,7 +267,8 @@ function groupDownloads(items: DownloadItem[], jobs: NativeJob[]) {
   // A later job for this exact build supersedes an old failure. Do not
   // match unregistered local builds to the official version by quant.
   const interrupted = transfers.filter((j, i) => j.state === 'error' && !transfers.slice(i + 1).some(next =>
-      next.kind === j.kind && j.catalogId && next.catalogId === j.catalogId));
+      next.kind === j.kind && (j.catalogId ? next.catalogId === j.catalogId
+        : j.importKey && next.importKey === j.importKey && next.state === 'done')));
   const queue: DownloadItem[] = [], issues: DownloadItem[] = [], history: DownloadItem[] = [];
   const titles = new Set<string>(), duplicates = new Set<string>();
   let running = 0, checking = 0, queued = 0, paused = 0, cancelled = 0;

@@ -171,6 +171,19 @@ test('library, Chat and Discover keep launch, preparation and transfer approvals
   await button('Verify and copy').click();
   await page.getByText('Downloaded',{exact:true}).waitFor();
   assert.deepEqual(located,[request,{...request,confirm:'b'.repeat(64)}]);
+  const localJob = {kind:'install', imported:true, model:remote.model, family:family.family};
+  const failed = {...localJob, id:'failed', importKey:'first', state:'error', error:'Missing tokenizer.'};
+  const other = {...localJob, id:'other', importKey:'second', state:'done'};
+  const refresh = () => page.evaluate(async ()=>(await import('/src/lib/native.ts')).refreshNative(true));
+  native.jobs = [failed, other];
+  await refresh();
+  await page.getByText('Missing tokenizer.').waitFor();
+  const badge = page.locator('[data-open-downloads] .navitem__badge');
+  assert.equal(await badge.textContent(), '!');
+  native.jobs.push({...other, id:'retry', importKey:'first'});
+  await refresh();
+  await page.getByText('Missing tokenizer.').waitFor({state:'hidden',timeout:3000});
+  assert.equal(await badge.count(), 0);
   native.jobs = [{id:'interrupted',kind:'install',state:'error',catalogId:remote.id,model:remote.model,
     family:family.family,summary:'Interrupted',error:'Check the download.'}];
   await page.evaluate(async ()=>(await import('/src/lib/native.ts')).refreshNative(true));

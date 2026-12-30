@@ -216,3 +216,27 @@ test('configured serving.apiKey and existing cfg.api_key are preserved across na
   assert.match(inst.key, /^[0-9a-f]{64}$/);
  } finally { await fRand.cleanup(); }
 });
+
+test('a local install retry keeps its import key without exposing the source path', async () => {
+  const f = nativeFixture({installPlan(args) {
+    if (args.custom_label) f.installed.models.push({custom:true, model:'local', display_name:'Local', base_family:'qwen', ready:true});
+  }});
+  try {
+    await f.control.refresh(true);
+    const file = join(f.directory, 'local.strata');
+    const attempt = args => finishJob(f.control, f.control.operation('install', {
+      family:'qwen', model:'IQ2_XS', gguf_dir:file, custom_label:'Local', ...args,
+    }).id);
+    const failed = await attempt({});
+    assert.equal(failed.state, 'error');
+    assert.ok(failed.importKey);
+    assert.ok(!failed.importKey.includes(file));
+    assert.notEqual((await attempt({gguf_dir:file + '.other'})).importKey, failed.importKey);
+    assert.notEqual((await attempt({custom_label:'Another build'})).importKey, failed.importKey);
+    assert.notEqual((await attempt({gguf_files:{weights:'other.gguf'}})).importKey, failed.importKey);
+    writeFileSync(file, 'fixture');
+    const retry = await attempt({});
+    assert.equal(retry.state, 'done', retry.error);
+    assert.equal(retry.importKey, failed.importKey);
+  } finally { await f.cleanup(); }
+});

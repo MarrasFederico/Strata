@@ -820,6 +820,14 @@ export function createNativeControl({directory,requests=()=>[],changed=()=>{},sp
  async function watchInstall(job,current){job.summary=current.step??'Resuming preparation status…';job.result={install:current};while(job.state==='running'){await new Promise(r=>setTimeout(r,1500));const result=await tool('strata_install');job.summary=result.summary;job.result=result;emit();if(!result.install?.running){if(result.install?.exit_code!==0)throw new Error(result.install?.error??'Preparation did not finish. Retry to reuse completed files.');return {summary:'Model preparation complete. Load it from Models.'};}}}
  function externalRunning(){return Array.isArray(snapshot.external)?snapshot.external.filter(s=>![...instances.values()].some(i=>i.port===s.port)):[];}
  async function install(job,args){
+  // Before a local build has an id, distinguish retries from other imports of
+  // the same quant. Keep paths and file names out of the saved job metadata.
+  if (!job.catalogId && args.gguf_dir && (!args.ownFiles || args.ownFiles === 'link') && !args.moveOnly) {
+   const files = Object.entries(args.gguf_files ?? {}).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
+   job.importKey = createHash('sha256').update(JSON.stringify([
+    args.family, args.model, args.gguf_dir, files, customLabel(args.custom_label),
+   ])).digest('hex');
+  }
   if(args.ownFiles)job.abort=new AbortController();
   if(ready)await ready.catch(()=>{});
   if(job.state!=='running')return;
