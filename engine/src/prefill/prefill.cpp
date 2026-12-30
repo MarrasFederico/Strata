@@ -4381,6 +4381,9 @@ bool Prefill::bind_stage_helper(int64_t T) {
 
 namespace {
 bool peer_layer_i8_ok(int64_t l) {
+    // The int8 kernels ride on the group walk.  With STRATA_PREFILL_GROUP_GATHER=0 (--deterministic sets it) they are off,
+    // and rows given to the peer for them would have nothing to compute them.
+    if (!staged_group_gather()) return false;
     const auto& lay = strata::kernels::cpu::expert_layout();
     if (!lay.native || l < 0 || (size_t) l >= lay.fmt.size()) return false;
     const auto& f = lay.fmt[(size_t) l];
@@ -4420,6 +4423,8 @@ bool Prefill::set_peer(core::PeerExperts* peer, int64_t cap_rows, std::string& e
 #else
         err = "prefill peer: needs the MMQ or int8 prompt path";
 #endif
+        if (!staged_group_gather())
+            err += " (the int8 kernels are off with STRATA_PREFILL_GROUP_GATHER=0, which --deterministic sets)";
         return false;
     }
     {   // NVFP4: the peer's MMQ products have no per-expert scales (grp_tail, row_sd); its decode rows do
