@@ -26,6 +26,16 @@ function fakeControlDir() {
   return dir;
 }
 
+test('Control can still find a system proxy that was switched on after the app started (#12106)', () => {
+  const proxies = env => Object.fromEntries(Object.entries(controlEnvironment({ dir: '/c' }, { env, components: '/components' })).filter(([k]) => /_proxy$/i.test(k)));
+  // what the shell sets with no proxy on: gone, or Python's getproxies() would never look at the system's settings
+  assert.deepEqual(proxies({ NO_PROXY: '127.0.0.1,localhost,::1', NODE_USE_ENV_PROXY: '1' }), {});
+  assert.deepEqual(proxies({ NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1', HTTPS_PROXY: '' }), { HTTPS_PROXY: '' });
+  // with a proxy, or with an entry the person wrote, everything stays
+  for (const env of [{ HTTPS_PROXY: 'http://127.0.0.1:7890', NO_PROXY: '127.0.0.1,localhost,::1', NODE_USE_ENV_PROXY: '1' }, { all_proxy: 'http://p:1', NO_PROXY: 'localhost' },
+    { NO_PROXY: '*' }, { NO_PROXY: '.corp.local,127.0.0.1,localhost,::1' }]) assert.deepEqual(proxies(env), env);
+});
+
 test('the Control component is found by STRATA_CONTROL_DIR or beside the host, and only if it is whole', () => {
   const dir = fakeControlDir();
   // The explicit env has no STRATA_COMPONENTS_DIR, so findControl would look in the real per-user components folder and find an updated Control installed on this PC.

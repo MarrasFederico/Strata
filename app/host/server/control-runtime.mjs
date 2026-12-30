@@ -137,10 +137,25 @@ export function readDownloadSourceConfig({ env = process.env, components = compo
   }
 }
 
+/**
+ * The desktop shell always gives the host NODE_USE_ENV_PROXY and a NO_PROXY with this computer's own addresses (Node needs them). Python's getproxies() reads
+ * the system's proxy settings only when the environment has no name ending in _PROXY, and both of these count. So when no proxy was on as the app started, they
+ * alone kept every download off a system proxy switched on later (#12106). Control's own loopback calls never use a proxy (strata_control/loopback.py).
+ */
+function dropProxyNamesWithoutProxy(env) {
+  const names = Object.keys(env).filter(k => /_proxy$/i.test(k) && String(env[k] ?? '').trim());
+  const lists = names.filter(k => k.toLowerCase() === 'no_proxy'), node = names.filter(k => k.toUpperCase() === 'NODE_USE_ENV_PROXY');
+  if (names.length > lists.length + node.length) return;                    // a proxy is set
+  const own = new Set(['127.0.0.1', 'localhost', '::1']);
+  if (!lists.every(k => String(env[k]).split(',').every(item => own.has(item.trim().toLowerCase())))) return;   // the person's own list
+  for (const k of names) delete env[k];
+}
+
 /** The environment Control runs in: nothing from the user's Python, and acquiring forbidden. */
 export function controlEnvironment(control, { env = process.env, components = componentsDirectory({ env }), acquire = false } = {}) {
   const next = { ...env };
   for (const key of ['PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'STRATA_PYTHON', 'STRATA_NATIVE_PYTHON', 'STRATA_API_KEY']) delete next[key];
+  dropProxyNamesWithoutProxy(next);
   const dlSource = readDownloadSourceConfig({ env, components });
   const result = {
     STRATA_INKLING_SHARED_PREFIX: '1',
