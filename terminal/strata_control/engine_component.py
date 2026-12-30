@@ -1551,12 +1551,14 @@ def _store_resolve_cache(key: tuple, entry: tuple) -> None:
 
 
 def resolve(root: Path | None = None, *, backend: str | None = None, target: str | None = None,
-            full: bool = False, runtime: str | None = None, component_id: str = COMPONENT_ID, cuda_devices=None, program: str | None = None) -> EngineComponent:
+            full: bool = False, runtime: str | None = None, component_id: str = COMPONENT_ID, cuda_devices=None,
+            program: str | None = None, rejected: dict[str, str] | None = None) -> EngineComponent:
     """The engine to start on this machine, or `EngineMissing` / `EngineIntegrityError`. Never downloads, never creates
     the folder. `full=True` hashes every file of the engine it returns (a start does; the copies it does not pick are only looked at, #7622); the default is the quick check the listings use.
     `cuda_devices`: the NVIDIA cards (nvidia-smi numbers) the model will run on, when the run config names them: the build must hold code for them, and of two builds that do the
     one for the newer driver wins; without them every card of the PC counts and a build with code for all of them goes first (#8520). `program`: the sibling program a run config names
-    (`component:strata-q4-lite/strata-q4-lite`); only a package that holds it is usable, and the pin is applied among those."""
+    (`component:strata-q4-lite/strata-q4-lite`); only a package that holds it is usable, and the pin is applied among those.
+    `rejected`: optional mapping populated with `{folder_name: reason}` for each package that could not be used."""
     base = root or components_dir()
     target = target or host_platform()
     world = engine_world(base, stat_entrypoints=True) if not full else None
@@ -1592,7 +1594,8 @@ def resolve(root: Path | None = None, *, backend: str | None = None, target: str
     hip_main = hip_main_arch(hip_cards_present(), hip_environ(cuda_devices)) if (wanted == "hip" and len(hip_here_base) > 1) else ""
     have_runtime = runtime if runtime is not None else runtime_version()
     cache_prefix = None
-    if not full:
+    # A cached result does not carry the reasons for passing over the other packages.
+    if not full and rejected is None:
         require_signed = os.environ.get(ENV_REQUIRE_SIGNED, "").strip().lower() in ("1", "true", "yes", "on")
         feed_stat = _feed_cache_stat(base, component_id)
         cache_prefix = (str(base), component_id, target, wanted, how, have_runtime,
@@ -1620,42 +1623,53 @@ def resolve(root: Path | None = None, *, backend: str | None = None, target: str
             raise exc
     usable, reasons, broken = [], [], []
     compatible, driver_blocked, arch_blocked, program_blocked = 0, [], [], []
+
+    if rejected is not None:
+        for problem in problems:
+            rejected[Path(problem["folder"]).name] = problem["problem"]
+
+    def reject(folder: str, reason: str) -> None:
+        reasons.append(reason)
+        if rejected is not None:
+            rejected[folder] = reason
+
     for item in found:
         label = f"{item.version} {item.platform}-{item.backend}"
         if item.platform != target:
-            reasons.append(f"{label} is for {item.platform}, this PC is {target}")
+            reject(item.root.name, f"{label} is for {item.platform}, this PC is {target}")
             continue
         ok, why = backend_supported(item.backend, target)
         if not ok:
-            reasons.append(f"{label}: {why}")
+            reject(item.root.name, f"{label}: {why}")
             continue
         if item.backend != wanted:
-            reasons.append(f"{label} is a {item.backend} engine, this PC needs {wanted} ({how})")
+            reject(item.root.name, f"{label} is a {item.backend} engine, this PC needs {wanted} ({how})")
             continue
         compatible += 1
         if item.min_runtime and have_runtime and _version_key(have_runtime) < _version_key(item.min_runtime):
-            reasons.append(f"{label} needs control {item.min_runtime} or newer, this is {have_runtime}")
+            reject(item.root.name, f"{label} needs control {item.min_runtime} or newer, this is {have_runtime}")
             continue
         if item.cuda_archs and archs_here and not arch_covers(item.cuda_archs, archs_here):
-            reasons.append(f"{label} has code for {', '.join(item.cuda_archs)}, this PC's GPU is "
-                           f"{', '.join(archs_here)}")
+            reject(item.root.name, f"{label} has code for {', '.join(item.cuda_archs)}, this PC's GPU is "
+                                   f"{', '.join(archs_here)}")
             continue
         if item.hip_archs and hip_here_base and not ({a.split(":", 1)[0].lower() for a in item.hip_archs} & hip_here_base):
-            reasons.append(f"{label} has code for {', '.join(item.hip_archs)}, this PC's GPU is "
-                           f"{', '.join(hip_here)}")
+            reject(item.root.name, f"{label} has code for {', '.join(item.hip_archs)}, this PC's GPU is "
+                                   f"{', '.join(hip_here)}")
             arch_blocked.append(item)
             continue
         need = item.min_driver.get("nvidia")
         if need and driver_here and _version_key(driver_here) < _version_key(need):
-            reasons.append(f"{label} needs NVIDIA driver {need} or newer, this PC has {driver_here}")
+            reject(item.root.name, f"{label} needs NVIDIA driver {need} or newer, this PC has {driver_here}")
             driver_blocked.append(need)
             continue
         try:
             verify_signature(item)
             verify(item, full=full, structure_only=full)       # a start hashes the engine it picks, not every copy that fits (#7622)
         except ComponentProblem as exc:
-            reasons.append(f"{label}: {exc}")
-            broken.append(f"{label}: {exc}")
+            reason = f"{label}: {exc}"
+            reject(item.root.name, reason)
+            broken.append(reason)
             continue
         # N8: never start an engine version listed in the signed feed's withdrawn list.
         try:
@@ -1663,12 +1677,12 @@ def resolve(root: Path | None = None, *, backend: str | None = None, target: str
             _w_entries = _cached_withdrawn_entries(base.parents[1] if item.shape and len(base.parents) >= 2 else base)
             _w_why = _feedmod.withdrawn_reason(_w_entries, version=item.version, component=item.id, shape=item.shape)
             if _w_why:
-                reasons.append(f"{label}: withdrawn in the signed feed ({_w_why})")
+                reject(item.root.name, f"{label}: withdrawn in the signed feed ({_w_why})")
                 continue
         except Exception:  # noqa: BLE001
             pass
         if program and not program_path(item.exe, program).is_file():       # a run config that names a sibling program: only a package that holds it can start that config.
-            reasons.append(f"{label} has no {program} program")            # After the checks: a package the manifest says holds it and no longer does is damage, not a missing program.
+            reject(item.root.name, f"{label} has no {program} program")    # After the checks: a package the manifest says holds it and no longer does is damage, not a missing program.
             program_blocked.append(item)
             continue
         usable.append(item)
@@ -1729,8 +1743,9 @@ def resolve(root: Path | None = None, *, backend: str | None = None, target: str
             verify(picked, full=True)
         except ComponentProblem as exc:
             label = f"{picked.version} {picked.platform}-{picked.backend}"
-            reasons.append(f"{label}: {exc}")
-            broken.append(f"{label}: {exc}")
+            reason = f"{label}: {exc}"
+            reject(picked.root.name, reason)
+            broken.append(reason)
             usable.remove(picked)                 # the next best copy is picked and checked the same way
             continue
         warn_line = older_engine_warning(picked, found, base, reasons)
