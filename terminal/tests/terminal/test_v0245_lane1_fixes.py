@@ -194,7 +194,8 @@ class Qwen4Wave1Tests(unittest.TestCase):
 
     def test_a2_prefill_default_rules(self):
         cfg_cuda = {"arch": qwen4_family.ARCH, "model_name": "qwen4-35b-a3b-ud-q4_k_xl", "backend": "cuda",
-                    "args": ["--native", "m.gguf", "--prefill", "4096"]}
+                    "args": ["--native", "m.gguf", "--prefill", "4096"],
+                    "args_written": ["--native", "m.gguf", "--prefill", "4096"]}
         out = qwen4_kind._with_a2_prefill_default(cfg_cuda, list(cfg_cuda["args"]), engine_version="0.1.94", vram_gib=16.0, announce=False)
         self.assertEqual(out[out.index("--prefill") + 1], "auto")
         # Old engine keeps 4096.
@@ -205,9 +206,23 @@ class Qwen4Wave1Tests(unittest.TestCase):
         self.assertEqual(small[small.index("--prefill") + 1], "4096")
         # Windows RX 7000 uses 7168.
         cfg_hip = {"arch": qwen4_family.ARCH, "model_name": "qwen4-35b-a3b-gsq-rco-q3_k", "backend": "hip",
-                   "args": ["--native", "m.gguf", "--prefill", "4096"]}
+                   "args": ["--native", "m.gguf", "--prefill", "4096"],
+                   "args_written": ["--native", "m.gguf", "--prefill", "4096"]}
         win_hip = qwen4_kind._with_a2_prefill_default(cfg_hip, list(cfg_hip["args"]), engine_version="0.1.94", platform="win32", archs=["gfx1100"], announce=False)
         self.assertEqual(win_hip[win_hip.index("--prefill") + 1], "7168")
+
+    def test_a2_prefill_default_keeps_a_hand_kept_config(self):
+        """#12447: without "args_written" nothing says setup wrote the 4096, so it stays."""
+        args = ["--native", "m.gguf", "--prefill", "4096"]
+        cfg = {"arch": qwen4_family.ARCH, "model_name": "qwen4-35b-a3b-ud-iq4_xs", "backend": "cuda", "args": args}
+        out = qwen4_kind._with_a2_prefill_default(cfg, list(args), engine_version="0.1.94", vram_gib=22.0, announce=False)
+        self.assertEqual(out, args)
+        cfg["args_written"] = list(args)
+        out = qwen4_kind._with_a2_prefill_default(cfg, list(args), engine_version="0.1.94", vram_gib=22.0, announce=False)
+        self.assertEqual(out[out.index("--prefill") + 1], "auto")
+        cfg["user_args"] = ["--prefill", "4096"]
+        out = qwen4_kind._with_a2_prefill_default(cfg, list(args), engine_version="0.1.94", vram_gib=22.0, announce=False)
+        self.assertEqual(out, args)
 
     def test_a25_container_pins_bundled_engine(self):
         with mock.patch.dict("os.environ", {"STRATA_CONTAINER": "1"}, clear=False):

@@ -559,12 +559,15 @@ def _with_a2_prefill_default(cfg: dict, args: list, *, engine_version: str | Non
 
     * NVIDIA >= 12 GB, Radeon Linux, Strix Halo, DGX Spark -> ``auto``
     * RX 6000 / RX 7000 Windows -> ``7168``
-    * < 12 GB, Arc, Mac, .strata tiers, parallel > 1, older engines, or user-typed ``--prefill`` -> unchanged.
+    * < 12 GB, Arc, Mac, .strata tiers, parallel > 1, older engines, user-typed ``--prefill``, or a config without
+      ``args_written`` -> unchanged.
     """
     if not is_qwen4(cfg) or is_strata_build(cfg):
         return args
     from strata_control import user_args
     if "--prefill" in user_args.capture(cfg):
+        return args
+    if not isinstance(cfg.get(user_args.WRITTEN_KEY), list):      # #12447: no record of what setup wrote (a config kept by hand), so this 4096 may be the person's
         return args
     if "--prefill" not in args:
         return args
@@ -609,7 +612,7 @@ def _with_a2_prefill_default(cfg: dict, args: list, *, engine_version: str | Non
     out = list(args)
     out[idx + 1] = new_val
     if announce:
-        print(f"[strata] Qwen4-35B-A3B: using --prefill {new_val} (A2 default; set --prefill 4096 to keep the old chunk)", flush=True)
+        print(f"[strata] Qwen4-35B-A3B: using --prefill {new_val} (A2 default; add --prefill 4096 to \"user_args\" to keep the old chunk)", flush=True)
     return out
 
 
