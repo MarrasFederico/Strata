@@ -160,3 +160,16 @@ test('file reminders persist through exclusions and partial replacement without 
     acknowledgeDraftFiles('recovered',draftFiles('recovered').files.map(f=>f.id));
     assert.equal(data.has(key),false);
 });
+
+test('Ren\'Py source is text regardless of filename case or MIME, compiled and binary files are skipped', async () => {
+    const source = 'label start:\n    "Hello"';
+    await addDraftFiles('renpy', [
+        file('script.rpy', source, ''), file('INTRO.RPY', source, 'application/octet-stream'),
+        file('compiled.rpyc', 'RENPY RPC2', ''), file('binary.rpy', 'abc\0', ''),
+        file('large.rpy', 'x'.repeat(256 * 1024 + 1), ''),
+    ], pictures);
+    assert.deepEqual(names('renpy'), ['script.rpy', 'INTRO.RPY']);
+    const { files, issues } = draftFiles('renpy');
+    assert.deepEqual(files.map(f => f.original), [source, source]);
+    assert.deepEqual(issues.map(i => i.name).sort(), ['binary.rpy', 'compiled.rpyc', 'large.rpy']);
+});
