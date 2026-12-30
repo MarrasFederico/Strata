@@ -289,8 +289,12 @@ def cmd_pcompare(a) -> int:
             agree += int(lr.argmax() == la.argmax())
         kls.sort()
         n = len(kls)
-        print(f"{r.name:40s} prompts {n:3d}  top-1 {100 * agree / max(n, 1):6.2f}%  KL mean {sum(kls) / max(n, 1):.5f}  "
-              f"median {kls[n // 2] if n else float('nan'):.5f}  max {kls[-1] if n else float('nan'):.5f}")
+        if not n:
+            raise SystemExit(f"{r}: no prompt logits to compare (first.*). Check STRATA_DUMP_FIRST_LOGITS and the engine log.")
+        if n < len(idx):
+            print(f"{r}: comparing only {n} of {len(idx)} prompts (missing logits)", file=sys.stderr)
+        print(f"{r.name:40s} prompts {n:3d}  top-1 {100 * agree / n:6.2f}%  KL mean {sum(kls) / n:.5f}  "
+              f"median {kls[n // 2]:.5f}  max {kls[-1]:.5f}")
     return 0
 
 
