@@ -139,6 +139,25 @@ test('Copy and Quote never include hidden attachments, injected quote prefixes o
   assert.equal(visibleAnswer({content:'Stored work\nAnswer',blocks:[{kind:'group'},{kind:'text',text:'Answer'}]}),'Answer');
 });
 
+test('the answer of a finished reply stays below the steps card when a tool or a notice comes after it', async () => {
+  const { answerBlocks, visibleAnswer } = await loadTs('lib/chat-visible.ts');
+  const group = { kind: 'group', id: 'g' }, text = words => ({ kind: 'text', text: words });
+  const nudge = 'Asking the assistant to finish…', stopped = 'The assistant stopped without a final answer.';
+  const appLines = [{ text: nudge, key: '' }, { text: stopped, key: stopped }];
+  const reply = (blocks, more) => ({ content: blocks.map(b => b.text ?? '').join(''), blocks, ...more });
+  assert.deepEqual(answerBlocks(reply([text('Looking'), group, text('Answer')])), [2]);
+  const after = reply([text('Looking'), group, text('Answer'), group]);
+  assert.deepEqual(answerBlocks(after), [2]);
+  assert.equal(visibleAnswer(after), 'Answer');
+  assert.deepEqual(answerBlocks({ ...after, streaming: true }), [], 'nothing moves while the reply is written');
+  const told = reply([text('Looking'), group, text('Answer'), group, text(`\n\n${nudge}\n\n${stopped}`)], { appLines });
+  assert.deepEqual(answerBlocks(told), [2, 4]);
+  assert.match(visibleAnswer(told), /^Answer/);
+  assert.deepEqual(answerBlocks(reply([group, text(stopped)], { appLines })), [1], 'no answer: only the notice');
+  assert.deepEqual(answerBlocks(reply([text('Early'), group, text(`${nudge}\n\nAnswer`)], { appLines })), [2], 'the answer after the nudge wins');
+  assert.deepEqual(answerBlocks(reply([group])), []);
+});
+
 test('older/newer pages stay bounded, overlap for anchor restoration and can reach every row', async () => {
   const {messageRange,messagePageAt,PAGE_ROWS,PAGE_STEP} = await loadTs('lib/chat-page.ts');
   for (const size of [0,1,PAGE_ROWS-1,PAGE_ROWS,PAGE_ROWS+1,1000,12345]) {
