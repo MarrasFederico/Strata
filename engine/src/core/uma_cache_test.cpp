@@ -126,6 +126,18 @@ int main() {
     CHECK(!uma_carveout_skip_host_ram_clamp(true, 31 * GiB, 59 * GiB, 20 * GiB));               // < 60 GiB carve-out keeps clamp
     CHECK(!uma_carveout_skip_host_ram_clamp(false, 31 * GiB, 87 * GiB, 20 * GiB));              // non-gfx1151 keeps clamp
     CHECK(!uma_carveout_skip_host_ram_clamp(true, 31 * GiB, 87 * GiB, 0));                      // unknown expert_bytes keeps clamp
+    // #12545: two 524288-token slots on a 96/32 Halo. Only the current reading can pay for experts.
+    constexpr uint64_t host = 305 * GiB / 10, now = 5938 * GiB / 100, compact = 1134 * GiB / 100;
+    CHECK(!uma_carveout_skip_host_ram_clamp(true, host, now, compact));
+    CHECK(uma_carveout_skip_host_ram_clamp(true, host, now, compact, 83 * GiB));
+    CHECK(!uma_carveout_skip_host_ram_clamp(true, host, now, compact, 60 * GiB - 1));
+    CHECK(uma_carveout_skip_host_ram_clamp(true, host, now, now - 16 * GiB, 60 * GiB));
+    CHECK(!uma_carveout_skip_host_ram_clamp(true, host, now, now - 16 * GiB + 1, 83 * GiB));
+    CHECK(!uma_carveout_skip_host_ram_clamp(true, host, host, compact, 83 * GiB));
+    CHECK(!uma_carveout_skip_host_ram_clamp(true, 40 * GiB, now, compact, 83 * GiB));
+    CHECK(!uma_carveout_skip_host_ram_clamp(true, 0, now, compact, 83 * GiB));
+    CHECK(!uma_carveout_skip_host_ram_clamp(false, host, now, compact, 83 * GiB));
+    CHECK(!uma_carveout_skip_host_ram_clamp(true, host, now, 0, 83 * GiB));
     if (fails == 0) std::printf("uma_cache_test: all checks passed\n");
     return fails == 0 ? 0 : 1;
 }

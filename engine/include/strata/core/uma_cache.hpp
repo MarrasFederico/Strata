@@ -80,17 +80,21 @@ constexpr bool uma_carveout_all_vram_default(bool igpu_gfx1151, bool no_prefill_
 
 /// #9719 (A19): on a Linux 96/32 BIOS carve-out Strix Halo (`gfx1151`), the 96 GiB GPU memory is a dedicated hardware
 /// carve-out excluded from `/proc/meminfo` (`MemTotal < 40 GiB`), NOT a GTT pool competing with `MemAvailable`. When
-/// `gpu_free_bytes >= 60 GiB`, `host_total_bytes < 40 GiB`, and `expert_bytes + 16 GiB <= gpu_free_bytes`, the auto
+/// the GPU showed >= 60 GiB free before or after allocating slots, `host_total_bytes < 40 GiB`, and
+/// `expert_bytes + 16 GiB` still fit in the current free GPU memory, the auto
 /// expert cache must be sized from the dedicated GPU pool rather than clamped to `MemAvailable - reserve` (which leaves
 /// 0 slots and drops UD-Q4_K_XL decode from ~90 to 64 tok/s). A 64/64 split (`host_total_bytes >= 40 GiB`) keeps the
 /// standard shared-RAM clamp.
 constexpr bool uma_carveout_skip_host_ram_clamp(bool igpu_gfx1151, uint64_t host_total_bytes,
-                                                uint64_t gpu_free_bytes, uint64_t expert_bytes) {
+                                                uint64_t gpu_free_bytes, uint64_t expert_bytes,
+                                                uint64_t free_before_slots = 0) {
     constexpr uint64_t GiB = 1ull << 30;
     if (!igpu_gfx1151 || expert_bytes == 0) return false;
     if (host_total_bytes == 0 || host_total_bytes >= 40 * GiB) return false;
-    if (gpu_free_bytes < 60 * GiB) return false;
-    return expert_bytes + 16 * GiB <= gpu_free_bytes;
+    // #12545: two long contexts can lower the free reading below 60 GiB. The earlier reading identifies
+    // the pool only. A host MemAvailable floor in device_free_bytes() must not qualify as dedicated VRAM.
+    if (gpu_free_bytes < 60 * GiB && (free_before_slots < 60 * GiB || gpu_free_bytes <= host_total_bytes)) return false;
+    return gpu_free_bytes >= 16 * GiB && expert_bytes <= gpu_free_bytes - 16 * GiB;
 }
 
 /// #8724: MiB an integrated GPU's load allocates AFTER the auto cache, out of system RAM, that the device figures do not show.  Radeon 890M (gfx1150,

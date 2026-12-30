@@ -10975,6 +10975,9 @@ int main(int argc, char** argv) {
     };
     std::vector<std::vector<std::unique_ptr<strata::core::SessionState>>> bslot_ss;
     std::vector<std::vector<void*>> bslot_bufs;
+#if defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && !defined(_WIN32)
+    uint64_t free_before_slots = 0;
+#endif
     if (o.batch != 0) {
         const int cap = batch_win_cap;
         const char* off = !o.serve ? "it needs --serve" : o.batch < 2 ? "it needs 2 or more slots"
@@ -11247,6 +11250,10 @@ int main(int argc, char** argv) {
             if (k == 0) bytes0 = bytes;
             size_t fb0 = 0, tb0 = 0;
             const bool have_fb0 = cudaMemGetInfo(&fb0, &tb0) == cudaSuccess;
+#if defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && !defined(_WIN32)
+            if (have_fb0 && k == 0 && dev == primary_device && !multi_gpu && o.expert_cache < 0)
+                free_before_slots = fb0;
+#endif
             if (use_shared_k) {
                 const auto st_info = slot_cfg.arena->stats();
                 std::fprintf(stderr, "strata generate: STRATA_SHARED_KV_POOL=1 (STRATA_PREFIX_COW=%d): CUDA%d shared KV pool "
@@ -12397,7 +12404,10 @@ int main(int argc, char** argv) {
         return strata::core::fallback_headroom(env_headroom, o.ram_keep, strata::core::fallback_safety_headroom(kWindowsHost));
     }();
 #if defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906)
+#if !defined(_WIN32)
+    if (o.batch < 2) free_before_slots = 0;   // slot allocation may have fallen back to a single session
     bool linux_gfx1151_carveout = false;
+#endif
     if (!o.mmap_experts && !multi_gpu && !profile.empty() &&
         (o.expert_cache < 0 || (int64_t) o.expert_cache >= g.n_layers * g.n_expert) &&
         (int64_t) profile.size() >= g.n_layers * g.n_expert) {
@@ -12423,12 +12433,12 @@ int main(int argc, char** argv) {
             skip_tag = "gfx1151 96/32 carve-out mode";
 #if !defined(_WIN32)
             linux_gfx1151_carveout = true;
-#endif
-        } else if (strata::core::uma_carveout_skip_host_ram_clamp(igpu_1151, host_tot, gpu_free, exp_tot)) {
-#if !defined(_WIN32)
-            // Even without --no-prefill-borrow, a 96/32 Linux BIOS carve-out is dedicated VRAM, not shared with host MemAvailable.
-            linux_gfx1151_carveout = true;
-            if (!o.mmap_experts && o.shared_expert_arena.empty()) {
+        } else {
+            // Keep the original decision for #9719. If only the pre-slot reading identified the pool,
+            // recheck the 16 GiB margin when sizing the cache below.
+            linux_gfx1151_carveout = strata::core::uma_carveout_skip_host_ram_clamp(igpu_1151, host_tot, gpu_free, exp_tot);
+            if (o.shared_expert_arena.empty() && strata::core::uma_carveout_skip_host_ram_clamp(
+                    igpu_1151, host_tot, gpu_free, exp_tot, cv_dev == primary_device ? free_before_slots : 0)) {
                 skip_dup_arena = true;
                 skip_tag = "Linux gfx1151 96/32 carve-out mode (#9719)";
             }
@@ -13081,7 +13091,7 @@ int main(int argc, char** argv) {
                     linux_gfx1151_carveout ||
                     strata::core::uma_carveout_skip_host_ram_clamp(
                         !(d1151 != nullptr && d1151[0] == '0') && strata::kernels::gfx_arch_is_gfx1151(up.gcnArchName),
-                        host_tot_uma, (uint64_t) free_b, exp_tot_uma);
+                        host_tot_uma, (uint64_t) free_b, exp_tot_uma, ud == primary_device ? free_before_slots : 0);
 #else
                     false;
 #endif
@@ -13349,7 +13359,7 @@ int main(int argc, char** argv) {
                     linux_gfx1151_carveout ||
                     strata::core::uma_carveout_skip_host_ram_clamp(
                         !(d1151_w != nullptr && d1151_w[0] == '0') && strata::kernels::gfx_arch_is_gfx1151(apu_prop.gcnArchName),
-                        host_tot_w, (uint64_t) free_b, exp_tot_w);
+                        host_tot_w, (uint64_t) free_b, exp_tot_w, apu_dev == primary_device ? free_before_slots : 0);
 #else
                     false;
 #endif
