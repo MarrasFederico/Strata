@@ -384,8 +384,8 @@ def available_vram_gib(card: dict) -> float:
         return available
 
 
-def vision_shard(s) -> Path:
-    configured = s.extra.get("STRATA_HY4_FLASH_VISION_SHARD") or os.environ.get("STRATA_HY4_FLASH_VISION_SHARD")
+def vision_shard(s, installed_shard: str | None = None) -> Path:
+    configured = s.extra.get("STRATA_HY4_FLASH_VISION_SHARD") or os.environ.get("STRATA_HY4_FLASH_VISION_SHARD") or installed_shard
     if configured:
         path = Path(configured).expanduser().absolute()
     elif s.model_path:
@@ -474,7 +474,7 @@ def resolve_vision_mode(s, card: dict | None) -> str:
     return hy4_gguf.default_vision_mode(vram, unified=unified)
 
 
-def defaults(s, computer, src: Path | None = None):
+def defaults(s, computer, src: Path | None = None, *, installed_shard: str | None = None):
     """Resolve supported choices across all 4 GPU vendors (CUDA, HIP, Metal, SYCL) before a plan or start.
     Baseline default is parallel=1 (C1) on all hardware for maximum C1 speed, hot VRAM experts, decode graphs, and DFly2.1;
     users may explicitly request higher concurrency with --parallel N (1..16)."""
@@ -489,7 +489,7 @@ def defaults(s, computer, src: Path | None = None):
         caps = runtime_capabilities(str(exe)) if exe else set()
         if "vision" not in caps:
             raise ValueError("hy4-flash pictures require an engine built with mmproj GGUF vision support.")
-        vision_shard(s)
+        vision_shard(s, installed_shard)
     # Auto-discover / validate separate Engram GGUF (e.g. GSQ-RCO `ngram.gguf` in BF16 beside a single-file trunk)
     found_engram = engram_companion_file(s)
     if found_engram is not None:
@@ -605,7 +605,7 @@ def defaults(s, computer, src: Path | None = None):
         for flag in list(s.extra):
             if flag in hip_extra_allowed:
                 raise ValueError(f"hy4-flash launch does not support --set {flag}; use its named launch options or hy4-flash environment settings.")
-        _metal_defaults(s, src)
+        _metal_defaults(s, src, installed_shard=installed_shard)
         return
     if not cards:
         others = [str(g.get("name") or g.get("vendor") or "GPU") for g in computer.usable_gpus]
@@ -627,7 +627,7 @@ def defaults(s, computer, src: Path | None = None):
         for flag in list(s.extra):
             if flag in hip_extra_allowed:
                 raise ValueError(f"hy4-flash launch does not support --set {flag}; use its named launch options or hy4-flash environment settings.")
-        _metal_defaults(s, src)
+        _metal_defaults(s, src, installed_shard=installed_shard)
         return
     # Guard/translate backend-specific --set CLI flags so AMD HIP & Intel SYCL never crash with ERR unknown flag (#95 P1-7).
     exe_probe = find_engine(s, src or Path(__file__).resolve().parents[1])
@@ -751,7 +751,7 @@ def defaults(s, computer, src: Path | None = None):
         raise ValueError("--expert-vram must be a finite, non-negative GiB budget.")
 
 
-def _metal_defaults(s, src: Path | None) -> None:
+def _metal_defaults(s, src: Path | None, *, installed_shard: str | None = None) -> None:
     """The Apple-silicon choices: 30x512 SWA ring KV lifts the old 33,792 cap to 128K-256K+; supports DFly2.1, Vision, and --engram."""
     if not getattr(s, "engram_path", None):
         found_engram = engram_companion_file(s)
@@ -762,7 +762,7 @@ def _metal_defaults(s, src: Path | None) -> None:
         exe = find_engine(s, src or Path(__file__).resolve().parents[1])
         if not exe or "vision" not in runtime_capabilities(str(exe)):
             raise ValueError("This Metal engine was built without the hy4-flash vision tower; use --vision off.")
-        vision_shard(s)
+        vision_shard(s, installed_shard)
         if "--vision-mode" not in s.extra:
             s.extra["--vision-mode"] = s.vision if s.vision in ("cpu", "gpu") else "gpu"
     s.context = s.context or DEFAULT_CONTEXT

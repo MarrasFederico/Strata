@@ -3493,7 +3493,9 @@ class Runner:
         self.repair_hip_card(base_path, base)                # an AMD config that lost its card: the engine package says which one runs it, before anything is saved (f-gpukey's rule, for the launch too)
         if base.get("arch") == "hy4-flash":
             from strata_control import hy4_flash
-            hy4_flash.defaults(self.s, self.catalog.computer(), self.catalog.src)
+            # Managed builds carry the shard in setup's config. Setting model_path here would switch to a local launch.
+            shard = _pairs(base.get("args") or []).get("--vision-shard") if not self.s.model_path else None
+            hy4_flash.defaults(self.s, self.catalog.computer(), self.catalog.src, installed_shard=shard)
         try:
             previous = read_config(launch_dir() / f"{self.name}.json")
         except (OSError, ValueError):                        # no earlier launch of this name, or an unreadable file: nothing to keep from it

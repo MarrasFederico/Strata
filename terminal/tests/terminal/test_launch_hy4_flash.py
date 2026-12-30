@@ -149,6 +149,36 @@ def test_vision_requires_a_compiled_encoder_and_shard(tmp_path, monkeypatch):
     assert text.expert_vram - picture.expert_vram == pytest.approx(2)
 
 
+@pytest.mark.parametrize("build, pictures", [("Q4_K_M", "on"), ("GSQ-RCO-Q3_K_S", "cpu")])
+def test_managed_hy4_pictures_use_the_installed_shard(build, pictures, monkeypatch):
+    monkeypatch.delenv("STRATA_HY4_FLASH_VISION_SHARD", raising=False)
+    with Home() as home:
+        cat = catalog()
+        exe = home.base / "strata-hy4-gguf"
+        exe.write_bytes(GGUF_ENGINE + b"arch=hy4flash-vision format=gguf")
+        exe.chmod(0o700)
+        model = home.base / "trunk.gguf"
+        model.write_bytes(gguf_fixture(architecture="hy_v4_flash", expert_type=12))
+        shard = home.base / "mmproj-Hy4.1-flash-Q8_0.gguf"
+        shard.touch()
+        base = home.base / "installed.json"
+        base.write_text(json.dumps({"arch": "hy4-flash", "exe": str(exe), "backend": "cuda",
+                                    "args": ["--native", str(model), "--vision-shard", str(shard), "--vision-mode", "gpu", "--serve"]}))
+        s = S.LaunchSettings(family="hy4-flash", model=build, vision=pictures, name="hy4-pictures", context=8192)
+        runner = Runner(s, catalog=cat)
+        with mock.patch.object(cat, "computer", return_value=computer()), \
+             mock.patch.object(hy4_flash, "installed_engine", return_value=exe), \
+             mock.patch.object(ec, "detect_backend", return_value=("cuda", "fixed for the test")):
+            args = read_config(runner.build_config(base))["args"]
+            assert args.count("--vision-shard") == 1
+            assert args[args.index("--vision-shard") + 1] == str(shard)
+            assert args[args.index("--vision-mode") + 1] == ("cpu" if pictures == "cpu" else "gpu")
+            assert not S.is_hy4_gguf_local(s)
+            shard.unlink()
+            with pytest.raises(ValueError, match="Missing hy4-flash mmproj GGUF"):
+                runner.build_config(base)
+
+
 def test_mmproj_discovery_and_override(tmp_path, monkeypatch):
     monkeypatch.delenv("STRATA_HY4_FLASH_VISION_SHARD", raising=False)
     (tmp_path / "language.gguf").touch()
