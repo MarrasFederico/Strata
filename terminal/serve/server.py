@@ -2099,9 +2099,13 @@ class StrataEngine:
             if isinstance(mp, (int, float)) and not isinstance(mp, bool) and 0.0 <= float(mp) <= 1.0:
                 keys += f" min_p={float(mp)!r}"
             keys += StrataEngine._penalty_keys(sampling)
+            # Glimmer falls back to seed 42 when the wire seed is missing or zero.
             seed = sampling.get("seed")
-            if isinstance(seed, int) and seed > 0:
+            sampled = isinstance(t, (int, float)) and not isinstance(t, bool) and float(t) > 0.0
+            if isinstance(seed, int) and not isinstance(seed, bool) and seed > 0:
                 keys += f" seed={seed}"
+            elif sampled and (seed is None or (isinstance(seed, int) and not isinstance(seed, bool) and seed <= 0)):
+                keys += f" seed={secrets.randbelow(0x7fffffff - 1) + 1}"
             for p in sampling.get("strata_hy4_images") or []:
                 keys += " image=" + muse_kind.encode_path(p)
             return keys

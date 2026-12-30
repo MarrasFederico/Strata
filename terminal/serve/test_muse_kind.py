@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TERMINAL = Path(__file__).resolve().parents[1]
 if str(TERMINAL) not in sys.path:
@@ -184,6 +185,24 @@ class ServeParityTest(unittest.TestCase):
         self.assertIn(200008, eng.batch_eos_ids)
         self.assertIn(200001, eng.batch_eos_ids)
         self.assertEqual(eng.batch_eos_ids, svc.stop_ids)
+
+    def test_muse_random_seed_per_sampled_request(self):
+        from serve import server
+        keys = server.StrataEngine.sampling_keys
+        with mock.patch.object(server.secrets, "randbelow", side_effect=[0, 123, 456, 789, 900]):
+            for params, expected in (({}, 1), ({}, 124), ({"seed": None}, 457),
+                                     ({"seed": 0}, 790), ({"seed": -1}, 901)):
+                result = keys({"temperature": 0.8, **params}, muse=True)
+                self.assertIn(f"seed={expected}", result.split())
+
+    def test_muse_keeps_explicit_seed_and_skips_random_seed_for_greedy(self):
+        from serve import server
+        keys = server.StrataEngine.sampling_keys
+        with mock.patch.object(server.secrets, "randbelow") as draw:
+            self.assertIn("seed=43", keys({"temperature": 0.8, "seed": 43}, muse=True).split())
+            self.assertNotIn("seed=", keys({"temperature": 0}, muse=True))
+            self.assertNotIn("seed=", keys({}, muse=True))
+            draw.assert_not_called()
 
     def test_muse_sampling_keys_include_penalties_and_unclamped_top_k(self):
         from serve import server
