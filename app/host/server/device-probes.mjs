@@ -77,20 +77,33 @@ export function pickGpuTemperature(inputs) {
   const chosen=first(/junction|hotspot/i)??first(/edge|^gpu/i)??ok.find(i=>!i.label)??ok.find(i=>!/mem/i.test(i.label??''));
   return chosen?chosen.milli/1000:null;
 }
-export async function detectDrmGpus() {
+/** The PCI addresses of the AMD GPUs in the order the engine numbers them: the kernel's KFD nodes, CPU nodes skipped (amd_device_dir in serve/telemetry.py). */
+async function hipBusIds(sys) {
+  const nodes=`${sys}/class/kfd/kfd/topology/nodes`,ids=[];
+  for(const node of (await list(nodes)).filter(n=>/^\d+$/.test(n)).sort((a,b)=>a-b)) {
+    const props=Object.fromEntries((await read(`${nodes}/${node}/properties`)).split('\n').map(line=>line.trim().split(/\s+/)));
+    if(!(Number(props.gfx_target_version)>0&&Number(props.simd_count)>0))continue;
+    try{ids.push((await realpath(`${sys}/class/drm/renderD${props.drm_render_minor}/device`)).split('/').at(-1));}catch{}
+  }
+  return ids;
+}
+/** Linux graphics cards. The AMD ones come in the engine's order, because a model's cards are matched by number and the DRM card order can differ (#12443). */
+export async function detectDrmGpus({sys='/sys',run=probe}={}) {
   const result=[];
-  for(const card of (await list('/sys/class/drm')).filter(n=>/^card\d+$/.test(n))) {
-    const device=`/sys/class/drm/${card}/device`;
+  for(const card of (await list(`${sys}/class/drm`)).filter(n=>/^card\d+$/.test(n))) {
+    const device=`${sys}/class/drm/${card}/device`;
     let resolved;try{resolved=await realpath(device);}catch{continue;}
     const busId=resolved.split('/').at(-1),vendorId=await read(`${device}/vendor`);
     const vendor={'0x1002':'amd','0x8086':'intel','0x10de':'nvidia'}[vendorId]??'unknown';
-    const name=await probe('lspci',['-s',busId]);
+    const name=await run('lspci',['-s',busId]);
     let bytes=number(await read(`${device}/mem_info_vram_total`));
     if(bytes===null&&vendor==='intel')bytes=number(await read(`${device}/tile0/physical_vram_size_bytes`))??number(await read(`${device}/lmem_total_bytes`));
     if(!isComputeAdapter(vendor,bytes))continue;
     result.push({id:`drm:${busId}`,index:result.length,busId,vendor,name:name.replace(/^[^ ]+\s+[^:]+:\s*/,'')||`${vendor.toUpperCase()} GPU`,vramGb:bytes===null?0:round(bytes/1024**3,1),unified:vendor==='intel'&&!(bytes>0),backend:'vulkan',sensorPath:device});
   }
-  return result;
+  const order=await hipBusIds(sys),rank=gpu=>{const at=order.indexOf(gpu.busId);return at<0?order.length:at;};
+  const amd=result.filter(g=>g.vendor==='amd').sort((a,b)=>rank(a)-rank(b));
+  return result.map((gpu,index)=>({...(gpu.vendor==='amd'?amd.shift():gpu),index}));
 }
 /** `transfer: false` skips the PCIe throughput sample (a second nvidia-smi); it only means something while a model runs. */
 export async function readGpuTelemetry(gpus, { transfer: wantTransfer = true, windowsPoll = true, run = probe, windowsRead = windowsGpuReading } = {}) {
