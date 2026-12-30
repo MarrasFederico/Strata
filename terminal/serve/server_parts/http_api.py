@@ -1037,7 +1037,7 @@ def _component_exe(reference: str, cfg: dict) -> str:
     # #12158: In dual-binary CUDA `strata-hy4` shape packages (`strata-hy4` for legacy SQ `.strata` packs +
     # `strata-hy4-gguf` for Hy4.1-Flash GGUF), route `arch="hy4-flash"` GGUF configs transparently to the
     # `strata-hy4-gguf` sibling while legacy `.strata` configs keep `strata-hy4`.
-    if isinstance(cfg, dict) and cfg.get("arch") == "hy4-flash":
+    if isinstance(cfg, dict) and cfg.get("arch") == "hy4-flash" and engine_component.is_reference(reference):
         try:
             from strata_control import hy4_flash
             sib = hy4_flash.gguf_sibling_of(exe)

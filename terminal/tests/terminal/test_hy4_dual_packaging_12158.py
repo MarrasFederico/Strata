@@ -57,6 +57,26 @@ def test_component_exe_routes_gguf_and_sq_configs_independently(tmp_path):
         assert Path(http_api._component_exe("component:strata-hy4", {"arch": "hy4-flash"})).resolve() == gg.resolve()
 
 
+def test_dual_package_prefers_named_sibling_even_when_sq_contains_gguf_marker(tmp_path):
+    ext = ".exe" if os.name == "nt" else ""
+    sq = tmp_path / f"strata-hy4{ext}"
+    gg = tmp_path / f"strata-hy4-gguf{ext}"
+    sq.write_bytes(b"legacy strata reader arch=hy4flash format=gguf")
+    sq.chmod(0o755)
+    assert "gguf" in hy4_flash.runtime_capabilities(str(sq))
+    assert hy4_flash.gguf_sibling_of(sq) is None
+
+    gg.write_bytes(b"HY4_FLASH_EXPERT_HOST mode= --expert-vram")
+    gg.chmod(0o755)
+    with mock.patch.object(shape_engine, "find", return_value=mock.Mock(exe=sq)):
+        assert hy4_flash.installed_engine() == gg.resolve()
+    with mock.patch.object(http_api.engine_component, "expand", return_value=str(sq)):
+        assert Path(http_api._component_exe("component:strata-hy4", {"arch": "hy4-flash"})) == gg.resolve()
+        assert Path(http_api._component_exe("component:strata-hy4", {"arch": "hy4flash"})) == sq
+    assert hy4_flash.gguf_sibling_of(gg) is None
+    assert http_api._component_exe(str(sq), {"arch": "hy4-flash"}) == str(sq)
+
+
 def test_dual_cuda_packaging_script_dry_run():
     repo = Path(__file__).resolve().parents[3]
     script = repo / "tools" / "packaging" / "hy4" / "build_cuda.py"

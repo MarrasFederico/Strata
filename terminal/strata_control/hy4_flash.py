@@ -810,13 +810,14 @@ def _source_builds(src: Path) -> list[Path]:
 
 def gguf_sibling_of(exe: Path | str | None) -> Path | None:
     """#12158: Given a `strata-hy4[.exe]` binary in a dual-target package/build, return the sibling
-    `strata-hy4-gguf[.exe]` if `exe` lacks GGUF support and the sibling exists with GGUF support."""
+    `strata-hy4-gguf[.exe]` when it is executable and supports GGUF."""
     if not exe:
         return None
     p = Path(exe)
     if not p.is_file():
         return None
-    if "gguf" in runtime_capabilities(str(p)):
+    # The SQ program in a dual package also carries "arch=hy4flash format=gguf" (#12611).
+    if p.name not in ("strata-hy4", "strata-hy4.exe") and "gguf" in runtime_capabilities(str(p)):
         return None
     sib_names = ("strata-hy4-gguf.exe", "strata-hy4-gguf") if os.name == "nt" else ("strata-hy4-gguf",)
     for name in sib_names:
