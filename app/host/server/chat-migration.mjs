@@ -355,7 +355,7 @@ export async function activate(paths, target, progress) {
     if (existsSync(paths.database) || (!active && existsSync(paths.rollback))) throw unsafe();
     const source = active ? join(paths.rollback, 'chats') : existsSync(paths.root) ? paths.root : paths.legacy;
     mkdirSync(source, { recursive: true, mode: 0o700 });
-    makePrivateDir(source);
+    try { makePrivateDir(source); } catch { /* best effort, as in openChatStore */ }
     await publish(pending, 'sqlite');
     copyIntoSql(paths, source, progress);
     await syncDirectory(paths.home);

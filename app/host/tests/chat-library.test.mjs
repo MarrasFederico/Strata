@@ -37,6 +37,19 @@ const sample = id => ({
 const json = JSON.stringify;
 const code = expected => error => error.code === expected;
 
+test('a chat folder whose rights cannot be changed still opens, saves and reads', async t => {
+  const { dir, paths, open } = profile(t), asked = [];
+  const privateDir = path => { asked.push(path); throw new Error('Command failed: icacls.exe'); };
+  t.mock.method(console, 'warn', () => {});
+  const first = await open({ privateDir });
+  await first.save('one', json(sample('one')), { baseRev: 0 });
+  await first.close();
+  const second = await open({ privateDir });
+  assert.deepEqual((await readCommittedChat(dir, 'one')).session.messages, sample('one').messages);
+  assert.deepEqual(asked, [paths.home, paths.home]);
+  assert.equal(console.warn.mock.callCount(), 2);
+});
+
 test('incremental receipts, private files and aliases survive restart without changing old messages', async t => {
   const { dir, paths, open } = profile(t);
   const receipts = [];

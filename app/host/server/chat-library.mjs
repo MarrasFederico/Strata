@@ -21,7 +21,8 @@ export function libraryPaths(dir) {
 export async function openChatStore({ dir, privateDir = makePrivateDir, onSaved, target, progress }) {
   const paths = libraryPaths(dir);
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  privateDir(paths.home);
+  // The folder is inside the profile; the tighter ACL is best effort, as in chat-store.mjs. A failing icacls must not keep the chats closed (#12427).
+  try { privateDir(paths.home); } catch (e) { console.warn(`[strata] Could not limit the chat folder to this user: ${e.message}`); }
   const worker = new Worker(new URL('./chat-library-worker.mjs', import.meta.url), {
     workerData: { paths, target },
     execArgv: [],
