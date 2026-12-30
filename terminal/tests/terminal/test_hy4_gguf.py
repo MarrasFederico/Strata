@@ -206,6 +206,7 @@ class Catalog(unittest.TestCase):
             return {}
         return {x["model"]: x for x in fams["hy4-flash"]["sizes"] if x.get("format") == "gguf"}
 
+    @mock.patch.object(hy4_gguf, "runs_here", lambda: False)
     def test_all_four_gpu_vendors_get_all_eleven_hy41_builds(self):
         for hw in (
             {"ram_gb": 192.0, "gpus": [NV]},
@@ -236,10 +237,14 @@ class Catalog(unittest.TestCase):
         self.assertEqual(by["Q4_K_M"]["on_this_pc"], "may run slower")
         self.assertEqual(by["Q4_K_M"]["hy4"]["fit"]["suggest"], "IQ2_CH")
 
+    @mock.patch.object(hy4_gguf, "runs_here", lambda: False)
     def test_no_gpu_gets_no_gguf_build_unless_installed(self):
-        self.assertEqual(self.rows({"ram_gb": 192.0, "gpus": []}), {})
-        with mock.patch.object(self.s, "configs", return_value=[Path("strata-hy4-flash-iq2_ch.json")]):
-            by = self.rows({"ram_gb": 192.0, "gpus": []})
+        hw = {"ram_gb": 192.0, "gpus": []}
+        with tempfile.TemporaryDirectory() as d:
+            self.s = M.Strata(d, src=HERE)
+            self.assertEqual(self.rows(hw), {})
+            (Path(d) / "strata-hy4-flash-iq2_ch.json").write_text("{}", encoding="utf-8")
+            by = self.rows(hw)
         self.assertEqual(list(by), ["IQ2_CH"])
         self.assertTrue(by["IQ2_CH"]["installed"])
 
@@ -262,6 +267,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan["images"], "yes")
         self.assertEqual(plan["download_gb"], hy4_gguf.download_gb("IQ2_CH"))
 
+    @mock.patch.object(hy4_gguf, "runs_here", lambda: False)
     def test_choices_reach_setup(self):
         _plan, args = self.plan("Q4_K_M", self.HW, context=65536, kv="fp16", drafter="mtp", mtp="on", vision="no")
         self.assertEqual(args[args.index("--context") + 1], "65536")
