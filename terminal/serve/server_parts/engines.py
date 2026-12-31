@@ -426,12 +426,16 @@ def conversation_cache_view(info: dict, hist: list, totals: dict, parked: dict) 
         log_slots = parked.get("_log_slots")
         if isinstance(log_slots, int):
             slots = log_slots
+
+    def conversation_reused(r):
+        return r.get("conversation_reused", r.get("reused"))
+
     last = hist[-1] if hist else None
     return {"enabled": (isinstance(mib, int) and mib > 0) or bool(clean_parked.get("disk_on")), "budget_mib": mib if isinstance(mib, int) else None,
             "slots": slots, **clean_parked,
-            "requests": len(hist), "requests_reused": sum(1 for r in hist if (r.get("reused") or 0) > 0),
-            "reused_tokens": totals.get("reused", 0), "prompt_tokens": totals.get("prompt_tokens", 0),
-            "last_reused": last.get("reused") if last else None,
+            "requests": len(hist), "requests_reused": sum(1 for r in hist if (conversation_reused(r) or 0) > 0),
+            "reused_tokens": totals.get("conversation_reused", totals.get("reused", 0)), "prompt_tokens": totals.get("prompt_tokens", 0),
+            "last_reused": conversation_reused(last) if last else None,
             "last_prompt": last.get("prompt_tokens") if last else None}
 
 

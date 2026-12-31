@@ -180,6 +180,7 @@ from serve.server_parts.core import (  # noqa: F401  (moved unchanged, file spli
     dead_markup_tail,
     markup_names,
     prefill_leg_stats,
+    prompt_tokens_reused,
     prompt_tokens_seen,
     request_stats,
     request_timings,
@@ -8250,7 +8251,7 @@ class Service:
         d_predicted_n, d_decode_s = t["output_tokens"] - was_predicted_n, decode_s - was_decode_s
         rows = [
             ("llamacpp:prompt_tokens_total", "counter", "Prompt tokens read", prompt_n),
-            ("llamacpp:prompt_tokens_cached_total", "counter", "Prompt tokens the conversation cache already held",
+            ("llamacpp:prompt_tokens_cached_total", "counter", "Prompt tokens the slot or cache already held",
              t["reused"]),
             ("llamacpp:prompt_seconds_total", "counter", "Prompt read time", prompt_s),
             ("llamacpp:tokens_predicted_total", "counter", "Tokens generated", t["output_tokens"]),
@@ -10135,7 +10136,7 @@ class Service:
                                 if loaded else None,
                                 "time": started, "duration_s": round(time.time() - started, 1), "finish": finish,
                                 "gen": getattr(self.engine, "gen", None),       # #4636: the engine process this record is from
-                                "prompt_tokens": seen, "reused": last.get("reused"), "output_tokens": n,
+                                "prompt_tokens": seen, "reused": prompt_tokens_reused(seen, last), "output_tokens": n,
                                 "first_engine_token_s": first_engine_token_s,
                                 # the request's whole prompt, and the tokens read of it (None: an older engine)
                                 "prompt_total": len(ids), "prompt_read": last.get("prompt_read"),
@@ -10158,12 +10159,16 @@ class Service:
                                 record["ling32"] = ling32_kind.stats_view(getattr(self.engine, "info", None), last, getattr(self.engine, "stat", None))["last_request"]
                             if getattr(self.engine, "nemochonk_engine", False) is True:     # NemoChonk-Nano-95B-A7B: the same, serve/nemochonk_kind.py stats_view
                                 record["nemochonk"] = nemochonk_kind.stats_view(getattr(self.engine, "info", None), last, getattr(self.engine, "stat", None))["last_request"]
+                            # Keep native reuse for the Conversation cache card, which excludes slot hits.
+                            if record["reused"] != last.get("reused"):
+                                record["conversation_reused"] = last.get("reused")
                             self.history.append(record)
                             if not admission_rejected:                  # #3040: a refused admission did no work
                                 t = self.totals
                                 t["requests"] += 1
                                 t["prompt_tokens"] += seen
-                                t["reused"] += last.get("reused") or 0
+                                t["reused"] += record["reused"] or 0
+                                t["conversation_reused"] = t.get("conversation_reused", 0) + (last.get("reused") or 0)
                                 t["output_tokens"] += n
                                 t["prompt_ms"] += last.get("prompt_ms") or 0.0
                                 t["wrapup_ms"] += last.get("wrapup_ms") or 0.0

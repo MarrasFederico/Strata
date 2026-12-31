@@ -453,17 +453,25 @@ def answer_speed(last: dict, generated: int, wall_s: float | None = None) -> flo
     return None
 
 
+def prompt_tokens_reused(prompt_tokens: int, last: dict) -> int | None:
+    """#1870: a slot can hold more of the prompt than the conversation cache reports.
+    On a cancelled read the unread suffix need not be cached. Keep None for older engines."""
+    reused = last.get("reused")
+    read = last.get("prompt_read")
+    if read is not None and last.get("finish") != "cancel":
+        held = prompt_tokens - int(read)
+        if held > int(reused or 0):
+            return held
+    return reused
+
+
 def request_timings(prompt_tokens: int, generated: int, last: dict) -> dict | None:
     """One request's `timings` in llama.cpp's names (what its clients show as speed), from the engine's own clock
-    (StrataEngine.last): prompt_n is what was read, cache_n what the conversation cache already held.  None when the
+    (StrataEngine.last): prompt_n is what was read, cache_n what the slot or cache already held.  None when the
     engine keeps no clock (MockEngine)."""
     if last.get("prompt_ms") is None:
         return None
-    cache_n = int(last.get("reused") or 0)
-    if last.get("prompt_read") is not None and last.get("finish") != "cancel":
-        # #1870: the engine says how many prompt tokens it read: the slot's own session may have held the rest
-        # (not the conversation cache), so the rate is not made of tokens it never read
-        cache_n = max(cache_n, max(0, prompt_tokens - int(last["prompt_read"])))
+    cache_n = int(prompt_tokens_reused(prompt_tokens, last) or 0)
     prompt_n, prompt_ms, decode_ms = max(0, prompt_tokens - cache_n), float(last["prompt_ms"]), last.get("decode_ms")
     decoded = last.get("generated")          # explicit zero and missing native work are not the API's output count
     extra: dict = {}

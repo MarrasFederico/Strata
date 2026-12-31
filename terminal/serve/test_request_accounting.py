@@ -110,6 +110,39 @@ class RequestAccounting(unittest.TestCase):
             return [json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: {")]
         return json.loads(raw)
 
+    def test_metrics_count_prompt_held_by_slot(self):
+        # #1870: a warm slot reads only one token even with the conversation cache off.
+        generate = self.engine.generate
+
+        def warm_slot(ids, max_new, sampling, cancel, embeddings=None):
+            try:
+                yield from generate(ids, max_new, sampling, cancel, embeddings)
+            finally:
+                self.engine.last.update(reused=0, prompt_read=1)
+
+        self.engine.generate = warm_slot
+        response = self.chat(budget=200)
+        self.assertEqual(self.engine.attempts, 1)
+        prompt = response["usage"]["prompt_tokens"]
+        timing = response["timings"]
+        self.assertEqual((timing["prompt_n"], timing["cache_n"]), (1, prompt - 1))
+
+        code, raw = self.request("/metrics")
+        self.assertEqual(code, 200)
+        metrics = json.loads(raw)
+        for counters in (metrics["requests"][0], metrics["totals"]):
+            self.assertEqual((counters["prompt_tokens"], counters["reused"]), (prompt, prompt - 1))
+
+        cache = metrics["conversation_cache"]
+        self.assertEqual((cache["requests_reused"], cache["reused_tokens"], cache["last_reused"]), (0, 0, 0))
+
+        code, raw = self.request("/metrics/prometheus")
+        self.assertEqual(code, 200)
+        samples = {line.split()[0]: float(line.split()[1]) for line in raw.splitlines() if not line.startswith("#")}
+        self.assertEqual(samples["llamacpp:prompt_tokens_total"], 1)
+        self.assertEqual(samples["llamacpp:prompt_tokens_cached_total"], prompt - 1)
+        self.assertEqual(samples["llamacpp:prompt_tokens_seconds"], 25)  # 1 token in 40 ms
+
     def test_hy4_flash_raw_text_preserves_prompt_and_counts_decode_steps(self):
         self.svc.model_arch = "hy4-flash"
         self.engine.info = {"hy4_flash_raw_completion": 1}
