@@ -153,8 +153,8 @@
 }
 /* #12309: On wide conversation panes, scale the chat column cleanly and align prose with the wide/full column width. */
 @container conversation (min-width: 1120px) {
-  .chatcol .chat .chat__inner,
-  .chatcol .composer .composer__inner {
+  :root:not([data-measure='wide'], [data-measure='full']) .chatcol .chat .chat__inner,
+  :root:not([data-measure='wide'], [data-measure='full']) .chatcol .composer .composer__inner {
     --chat-width: clamp(780px, 68cqi, 960px);
   }
   .chatcol .st-msg--assistant .st-bubble > p,

@@ -47,6 +47,9 @@ test('#12309: chat-redesign.css scales wide windows cleanly and lets wide/full p
   const css = read('src/styles/chat-redesign.css');
   assert.match(css, /--chat-width:\s*780px;/, 'default base width preserved');
   assert.match(css, /@container conversation \(min-width: 1120px\)/);
+  // The pane's inherited width loses to a declaration on either inner element.
+  const defaults = ":root:not([data-measure='wide'], [data-measure='full']) .chatcol";
+  assert.ok(css.replace(/\s+/g, ' ').includes(`${defaults} .chat .chat__inner, ${defaults} .composer .composer__inner { --chat-width: clamp(`));
   assert.match(css, /:root\[data-measure='wide'\] \.chatcol \{ --chat-width: min\(1160px, 88cqi\); --st-measure: 100%; \}/);
   assert.match(css, /:root\[data-measure='full'\] \.chatcol \{ --chat-width: 100%; --st-measure: 100%; \}/);
 });
