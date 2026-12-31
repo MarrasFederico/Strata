@@ -1,13 +1,15 @@
 """Pinned Qwen4 GGUF files resolve the same way in scan and launch."""
 
+import struct
 from pathlib import Path
 from unittest import mock
 
 import pytest
+from strata_cli.launch import runner, settings
 from strata_cli.launch.catalog import Catalog
 from strata_control import model_scan, models, qwen4_family as q4
 from tests.terminal.launch_support import HW_12, Home, run_cli
-from tests.terminal.test_own_files import gguf_bytes
+from tests.terminal.test_own_files import gguf_bytes, string
 
 _BUILDS = ("UD-Q4_K_XL", "UD-IQ4_XS")
 
@@ -150,3 +152,61 @@ def test_published_file_name_with_no_observed_experts_does_not_crash(tmp_path):
             mock.patch.object(models, "_QWEN4_HEADERS", {}):
         plan = models.plan_import(str(path))
     assert "missing_or_unexpected_expert_quantization" in plan["issues"]
+
+
+def _custom_pair(folder, *, second_no=1, count=2, total=3, ple="per_layer_token_embd.weight"):
+    """Tiny GGUF split, including the split markers and a PLE without its own general metadata."""
+    paths = []
+    for no, names in enumerate([["blk.0.ffn_gate_exps.weight", "blk.0.ffn_up_exps.weight"], [ple]]):
+        fields = [("split.no", 2, struct.pack("<H", second_no if no else 0)), ("split.count", 2, struct.pack("<H", count)),
+                  ("split.tensors.count", 5, struct.pack("<i", total if no else 3))]
+        if not no:
+            fields.extend([("general.architecture", 8, string("qwen4exp")), ("tokenizer.ggml.model", 8, string("gpt2")),
+                           ("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, 1) + string("a")),
+                           ("tokenizer.ggml.merges", 9, struct.pack("<IQ", 8, 1) + string("a b"))])
+        data = b"GGUF" + struct.pack("<IQQ", 3, len(names), len(fields))
+        data += b"".join(string(k) + struct.pack("<I", t) + v for k, t, v in fields)
+        for i, name in enumerate(names):
+            data += string(name) + struct.pack("<IQIQ", 1, 32, 8, 64 * i)  # Q8_0, 34 bytes per block
+        path = folder / f"local-{no + 1:05d}-of-00002.gguf"
+        path.write_bytes(data + bytes(-len(data) % 32 + 64 * len(names)))
+        paths.append(path)
+    return paths
+
+
+@pytest.mark.parametrize("pick_first", [False, True])
+def test_custom_qwen4_pair_keeps_both_paths_for_setup(tmp_path, monkeypatch, pick_first):
+    first, second = _custom_pair(tmp_path)
+    monkeypatch.setattr(models, "_QWEN4_HEADERS", {"UD-IQ4_XS": ((3, 132, frozenset({"Q8_0"})),)})
+    target = str(first if pick_first else tmp_path)
+    plan = models.plan_import(target)
+    assert not plan["issues"] and plan["custom"]
+    with Home(), mock.patch.object(Catalog, "hardware", return_value=HW_12):
+        s = settings.LaunchSettings(model_path=target)
+        r = runner.Runner(s)
+        r.check_own_files()
+        assert (s.family, s.model) == (q4.FAMILY, "UD-IQ4_XS")
+        assert q4.exe_reference(s.model, "cuda") == "component:strata-q4-lite"
+        args = r.setup_args()
+        assert "--custom-label" in args
+        assert [args[i + 1] for i, arg in enumerate(args) if arg == "--gguf-file"] == [f"shard1={first}", f"shard2={second}"]
+
+
+@pytest.mark.parametrize("bad", [{"second_no": 0}, {"count": 3}, {"total": 4}, {"ple": "blk.1.attn_q.weight"}, {"size": 133}])
+def test_custom_qwen4_pair_needs_consistent_headers_and_ple(tmp_path, monkeypatch, bad):
+    size = bad.get("size", 132)
+    _custom_pair(tmp_path, **{k: v for k, v in bad.items() if k != "size"})
+    monkeypatch.setattr(models, "_QWEN4_HEADERS", {"UD-IQ4_XS": ((3, size, frozenset({"Q8_0"})),)})
+    assert models.plan_import(str(tmp_path))["candidate_selection"] is None
+
+
+def test_custom_qwen4_pair_never_guesses_or_relaxes_published_sizes(tmp_path, monkeypatch):
+    first, second = _custom_pair(tmp_path)
+    signature = (3, 132, frozenset({"Q8_0"}))
+    monkeypatch.setattr(models, "_QWEN4_HEADERS", {b: (signature,) for b in _BUILDS})
+    assert models.plan_import(str(tmp_path))["candidate_selection"] is None
+
+    monkeypatch.setattr(models, "_QWEN4_HEADERS", {"UD-IQ4_XS": (signature,)})
+    for path in (first, second):
+        path.rename(tmp_path / path.name.replace("local", "Qwen4-35B-A3B-UD-IQ4_XS"))
+    assert models.plan_import(str(tmp_path))["candidate_selection"] is None

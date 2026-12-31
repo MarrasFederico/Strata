@@ -158,16 +158,7 @@ def qwen4_gguf_pair(source: Path) -> dict[str, Path]:
         first, second = (path for _, path in sorted(group))
         if chosen and source not in (first, second):
             continue
-        trunk, ple = model_scan.identity(first), model_scan.identity(second)
-        names = {header["name"] for header in (trunk, ple) if header.get("name")}
-        totals = {header["split_tensors_count"] for header in (trunk, ple) if header.get("split_tensors_count") is not None}
-        tensors = trunk.get("tensors", 0) + ple.get("tensors", 0)
-        if (trunk.get("arch") == "qwen4exp" and ple.get("arch") in (None, "qwen4exp")
-                and (trunk.get("split_count"), trunk.get("split_no")) == (2, 0)
-                and (ple.get("split_count"), ple.get("split_no")) == (2, 1)
-                and len(names) <= 1 and totals == {tensors}
-                and model_scan.role_from_content(trunk, first.name) == "model"
-                and model_scan.role_from_content(ple, second.name) == "ple"):
+        if model_scan.qwen4_split_layout(first, second):
             found.append({"shard1": first, "shard2": second})
     return found[0] if len(found) == 1 else {}
 

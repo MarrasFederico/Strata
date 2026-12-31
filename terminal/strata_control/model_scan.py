@@ -165,6 +165,23 @@ def role_from_content(ident: dict, name: str) -> str:
     return "other"
 
 
+def qwen4_split_layout(first: Path, second: Path, *, expected_tensors: int | None = None) -> bool:
+    """Check that the two selected shards describe one Qwen4 trunk and its PLE table."""
+    trunk, ple = identity(first), identity(second)
+    names = {header["name"] for header in (trunk, ple) if header.get("name")}
+    totals = {header["split_tensors_count"] for header in (trunk, ple) if header.get("split_tensors_count") is not None}
+    tensors = trunk.get("tensors", 0) + ple.get("tensors", 0)
+    if expected_tensors is not None and (tensors != expected_tensors or ple.get("tensors") != 1
+                                         or any(h.get("split_tensors_count") != tensors for h in (trunk, ple))):
+        return False
+    return (trunk.get("arch") == "qwen4exp" and ple.get("arch") in (None, "qwen4exp")
+            and (trunk.get("split_count"), trunk.get("split_no")) == (2, 0)
+            and (ple.get("split_count"), ple.get("split_no")) == (2, 1)
+            and len(names) <= 1 and totals == {tensors}
+            and role_from_content(trunk, first.name) == "model"
+            and role_from_content(ple, second.name) == "ple")
+
+
 # ------------------------------------------------------------------------------------------------ the pinned tables
 def _load_setup():
     """setup.py as a module (its tables only: nothing of its install path runs), or None."""

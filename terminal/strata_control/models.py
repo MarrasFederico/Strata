@@ -380,16 +380,42 @@ _QWEN4_HEADERS = {
 }
 
 
+def _qwen4_headers(model: str | None) -> tuple:
+    raw = _QWEN4_HEADERS.get(model, ())
+    return (raw,) if len(raw) == 3 and isinstance(raw[0], int) else raw
+
+
+def _qwen4_custom_pair(shards: list[Path], tensors: int, payload: int, experts: set[str]) -> dict | None:
+    """A fine-tune can keep a known Qwen4 layout while the filenames and weight values change (#12697)."""
+    if len(shards) != 2:
+        return None
+    signature = (tensors, payload, frozenset(experts))
+    matches = [model for model in _QWEN4_HEADERS if signature in _qwen4_headers(model)]
+    if len(matches) != 1:
+        return None
+    from strata_control import model_scan, qwen4_family
+    first, second = shards
+    if qwen4_family.build_of_gguf_file(first.name) is not None:
+        return None  # never relax the size checks for a published pair
+    one, two = model_scan.SHARD.match(first.name), model_scan.SHARD.match(second.name)
+    if not (one and two and one["base"] == two["base"] and one["count"] == two["count"] == "00002"
+            and one["no"] == "00001" and two["no"] == "00002"):
+        return None
+    if not model_scan.qwen4_split_layout(first, second, expected_tensors=tensors):
+        return None
+    if not qwen4_family.validate_gguf_header_before_copy(first)["ok"]:
+        return None
+    return {"family": qwen4_family.FAMILY, "model": matches[0], "basis": "qwen4_custom_split",
+            "expected_expert_types": sorted(experts), "expected_tensor_count": tensors}
+
+
 def _qwen4_published_gguf(shards: list[Path], tensors: int, payload: int, experts: set[str]) -> dict | None:
     """Recognize a pinned Qwen4 pair (Dynamic v3.5 or earlier Unsloth revision) by its names, sizes and validated header layout, not by checksum."""
     from strata_control import qwen4_family
     if len(shards) != 2:
         return None
     model = qwen4_family.build_of_gguf_file(shards[0].name)
-    raw_header = _QWEN4_HEADERS.get(model)
-    if raw_header is None:
-        return None
-    headers = (raw_header,) if (len(raw_header) == 3 and isinstance(raw_header[0], int)) else raw_header
+    headers = _qwen4_headers(model)
     matched = next((h for h in headers if (tensors, payload, frozenset(experts)) == h), None)
     if matched is None:
         return None
@@ -1520,6 +1546,8 @@ def plan_import(raw_path: str) -> dict:
                              "expected_tensor_count": observed_tensor_count}
         if candidate is None:
             candidate = _candidate_by_header(shards, observed_tensor_count, observed_payload, observed_experts)
+        if candidate is None:
+            candidate = _qwen4_custom_pair(shards, observed_tensor_count, observed_payload, observed_experts)
         if candidate is None:
             candidate = _candidate_by_layout(shards, observed_tensor_count, observed_payload, observed_experts)
             if candidate is not None:
