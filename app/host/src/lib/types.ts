@@ -17,7 +17,7 @@ export interface SoftwareUpdate {
   /** Windows desktop update path / custom-launcher profile warning surfaced before updating (#6573). */
   installPathWarning?: string;
 }
-export interface UpdateCheckResult { checkedAt: string; strata: SoftwareUpdate; engine: SoftwareUpdate }
+export interface UpdateCheckResult { checkedAt: string; strata: SoftwareUpdate; engine: SoftwareUpdate; enginesCurrent?: boolean }
 
 export interface ProcessorInfo { id:string; socket:string; model:string; cores:number; threads:number; arch:string; ghz:number; logicalIds?:number[] }
 export interface CpuReading { id:string; utilizationPct:number|null }

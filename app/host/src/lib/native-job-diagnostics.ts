@@ -1,7 +1,9 @@
 import type { NativeJob } from './native';
+import type { UpdateCheckResult } from './types';
 
 /** What the host says about a job a restart cut short. */
 export const INTERRUPTED = 'The host restarted before completion. Check diagnostics, then retry; completed files are kept.';
+const ended = (job: NativeJob & { finishedAt?: string }) => Date.parse(job.finishedAt ?? job.startedAt);
 const updateKinds = new Set(['update-strata', 'update-engine']);
 
 /**
@@ -21,15 +23,27 @@ export function jobErrorText(job: NativeJob, jobs: readonly NativeJob[]): string
     : job.error ?? job.summary;
 }
 
+function engineCheckedSince(job: NativeJob, result?: UpdateCheckResult | null): boolean {
+  return result?.enginesCurrent === true && Date.parse(result.checkedAt) > ended(job);
+}
+
+/** Settings only: keep the original jobs intact for Diagnostics. */
+export function pendingEngineUpdate(jobs: readonly NativeJob[], result?: UpdateCheckResult | null): boolean {
+  return jobs.some(job => job.kind === 'update-strata' && job.state === 'done'
+    && (job.result?.enginePending === true || job.result?.result?.enginePending === true)
+    && !engineCheckedSince(job, result));
+}
+
 /**
  * The failed update Settings > About shows under its buttons: per component, the last failed one, and only while no later update of the same
  * component has finished. A failure a later update made right (the first-run engine card’s “A model is running … then press Continue”
  * after Continue installed the engine, QAGUI-STRIX 11-09) is history: it stays in Diagnostics, not in About. Jobs are kept across restarts
  * (native-jobs.json), so without this the line stayed there for good.
  */
-export function currentUpdateFailure(jobs: readonly NativeJob[]): NativeJob | undefined {
+export function currentUpdateFailure(jobs: readonly NativeJob[], result?: UpdateCheckResult | null): NativeJob | undefined {
   const time = (job: NativeJob) => Date.parse(job.startedAt);
   const failures = jobs.filter(job => job.state === 'error' && updateKinds.has(job.kind)
+    && !(job.kind === 'update-engine' && engineCheckedSince(job, result))
     && !jobs.some(later => later.state === 'done' && later.kind === job.kind && Number.isFinite(time(later)) && (!Number.isFinite(time(job)) || time(later) > time(job))));
   return failures.at(-1);
 }
@@ -41,6 +55,5 @@ export function currentUpdateFailure(jobs: readonly NativeJob[]): NativeJob | un
 export function updateFinishedAfter(jobs: readonly NativeJob[], checkedAt: string | undefined): string | undefined {
   const checked = Date.parse(checkedAt ?? '');
   if (!Number.isFinite(checked)) return undefined;
-  const ended = (job: NativeJob) => Date.parse((job as NativeJob & { finishedAt?: string }).finishedAt ?? job.startedAt);
   return jobs.filter(job => job.state === 'done' && updateKinds.has(job.kind) && ended(job) > checked).at(-1)?.id;
 }

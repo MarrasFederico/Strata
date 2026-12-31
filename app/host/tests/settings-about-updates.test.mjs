@@ -9,11 +9,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { checkComponentUpdates } from '../server/updates.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const out = await build({ entryPoints: [fileURLToPath(new URL('../src/lib/native-job-diagnostics.ts', import.meta.url))], bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'silent' });
-const { currentUpdateFailure, updateFinishedAfter } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
+const { currentUpdateFailure, updateFinishedAfter, pendingEngineUpdate } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
 
 const job = (id, kind, state, startedAt, extra = {}) => ({ id, kind, state, startedAt, summary: state, error: state === 'error' ? 'A model is running, so nothing was changed. Unload the model in Models, then press Continue.' : null, result: null, ...extra });
 
@@ -56,8 +57,33 @@ test('an update that finished after the check shown asks for one new check; none
 
 test('Settings > About uses both: the failure line and the check again, once per finished update', () => {
   const src = readFileSync(fileURLToPath(new URL('../src/components/SettingsUpdates.tsx', import.meta.url)), 'utf8');
-  assert.match(src, /currentUpdateFailure\(native\?\.jobs \?\? \[\]\)/);
+  assert.match(src, /currentUpdateFailure\(native\?\.jobs \?\? \[\], result\)/);
   assert.doesNotMatch(src, /j\.state === 'error' && \['update-strata', 'update-engine'\]\.includes\(j\.kind\)\)\.slice\(-1\)/);
   assert.match(src, /updateFinishedAfter\(native\?\.jobs \?\? \[\], result\?\.checkedAt\)/);
   assert.match(src, /rechecked\.current !== finished\) \{ rechecked\.current = finished; void check\(\); \}/);
+});
+
+test('a later check settles both engine notices only when every installed engine is current (#12695)', async () => {
+  const shape = { shape: 'glimmer', installed: '0.1.99', status: 'current' };
+  const failed = job('e', 'update-engine', 'error', '2026-01-03T00:00:00Z');
+  const pending = job('s', 'update-strata', 'done', failed.startedAt, { result: { enginePending: true } });
+  const jobs = [pending, failed];
+  for (const [status, shape_engines, clear] of [
+    ['current', [shape], true], ['current', [], true], ['not-used', [shape], true],
+    ['skipped', [shape], false], ['not-in-feed', [], false], ['current', undefined, false],
+    ['current', [{ ...shape, status: 'available', offered: '0.2.0' }], false],
+    ['current', [{ ...shape, status: 'none-for-this-pc' }], false],
+  ]) {
+    const report = { engine: { status, installed: { version: '0.1.97' } }, shape_engines, control: { status: 'current' }, app: { status: 'current' } };
+    const result = await checkComponentUpdates({ control: { updateCheck: async () => report } });
+    result.checkedAt = '2026-01-03T00:10:00Z';
+    assert.equal(currentUpdateFailure(jobs, result), clear ? undefined : failed, status);
+    assert.equal(pendingEngineUpdate(jobs, result), !clear, status);
+  }
+  const check = { enginesCurrent: true, checkedAt: '2026-01-03T00:10:00Z' };
+  const app = { ...failed, kind: 'update-strata' };
+  assert.equal(currentUpdateFailure([app, failed], check), app);
+  assert.equal(currentUpdateFailure([{ ...failed, finishedAt: check.checkedAt }], check)?.id, 'e');
+  assert.equal(pendingEngineUpdate([{ ...pending, result: { result: pending.result }, finishedAt: '2026-01-03T00:11:00Z' }], check), true);
+  assert.equal(pendingEngineUpdate(jobs, { checkedAt: check.checkedAt }), true, 'cache from an older host');
 });

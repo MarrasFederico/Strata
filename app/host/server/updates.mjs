@@ -129,7 +129,12 @@ export async function checkComponentUpdates({ control, appUpdater = null, appVer
   }
   if (appCheckFailed) strata.details = appCheckFailed;
   if (installPathWarning) strata.installPathWarning = installPathWarning;
-  return { checkedAt, feed: report.feed, strata, engine: engineView, serving: report.serving ?? [] };
+  // The display status also says "current" for a skipped engine or a missing feed entry. Only a
+  // positive check of the installed engines can settle an old update notice (#12695).
+  const enginesCurrent = engineView.status === 'current' && (engine.status === 'current' || engine.status === 'not-used')
+    && !damaged.length && Array.isArray(report.shape_engines) && shapes.length === report.shape_engines.length
+    && shapes.every(row => row.status === 'current');
+  return { checkedAt, feed: report.feed, strata, engine: engineView, enginesCurrent, serving: report.serving ?? [] };
 }
 
 /**
