@@ -41,6 +41,17 @@ test('native /v1/models rows carry the engine-side truth (#6180)', () => {
   assert.deepEqual(canonical.meta.aliases, ['Strata', 'swift-iq3_s']);
 });
 
+test('ready native models and aliases stay listed across lazy load and idle unload', () => {
+  const model = instance();
+  for (const loaded of [false, true, false]) {
+    model.metrics.loaded = loaded;
+    const rows = nativeModelEntries([model]);
+    const status = loaded ? 'loaded' : 'unloaded';
+    assert.deepEqual(rows.map(r => [r.id, r.status.value]), [['swift-iq3_s', status], ['Strata', status]]);
+    assert.equal(rows[1].alias_of, model.apiModelId);
+  }
+});
+
 test('alias entries are full rows with alias_of; the canonical tag alias does not duplicate', () => {
   const rows = nativeModelEntries([instance()]);
   const ids = rows.map(r => r.id);
