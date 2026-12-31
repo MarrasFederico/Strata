@@ -75,11 +75,29 @@ class Elastic(unittest.TestCase):
         env = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "2,1,0,3"}
         self.engine.spawn = ("engine", [], None, None, env, False, None)
         self.vision.cuda_device = 2                       # the reader uses nvidia-smi numbering
-        self.picture()
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.picture()
+        self.assertIn("keeps 2048 MiB free on GPU 2 for the image encoder", log.getvalue())
         self.svc.last_image_at = time.time() - 61
         self.assertEqual(self.svc._vision_idle_down(), "down")
         self.assertEqual(self.engine.calls, [2048, 0])
         self.assertEqual(self.engine.devices, [0, 0])    # engine CUDA0 is physical card 2 (#12644)
+
+    def test_without_a_reader_card_the_log_identifies_the_engine_ordinal(self):
+        self.svc.gpus = [1, 0]
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.picture()
+        self.assertEqual(self.engine.devices, [0])
+        self.assertIn("keeps 2048 MiB free on engine GPU 0 for the image encoder", log.getvalue())
+
+    def test_an_unscoped_ask_does_not_name_the_separate_reader_card(self):
+        env = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "1,0"}
+        self.engine.spawn = ("engine", [], None, None, env, False, None)
+        self.vision.cuda_device = 2
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.picture()
+        self.assertEqual(self.engine.devices, [None])
+        self.assertIn("keeps 2048 MiB free for the image encoder", log.getvalue())
 
     def test_the_readers_card_must_be_in_the_engines_visible_order(self):
         self.vision.cuda_device = 0

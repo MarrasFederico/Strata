@@ -7156,7 +7156,13 @@ class Service:
                 out = self._engine_vram_call((self._engine_reserve() or 0) + v.elastic_mib, device=vis_dev)
                 self.vision_held = True
                 self.vision_last_vram_out = out if isinstance(out, dict) else None
-                dev_tag = f" on GPU {vis_dev}" if vis_dev is not None else ""
+                # The command uses the engine's ordinal, but the reader names its card as in nvidia-smi.
+                dev_tag = ""
+                if vis_dev is not None:
+                    try:
+                        dev_tag = f" on GPU {int(getattr(v, 'cuda_device', None))}"
+                    except (TypeError, ValueError):
+                        dev_tag = f" on engine GPU {vis_dev}"
                 print(f"[strata] images: the expert cache keeps {v.elastic_mib} MiB free{dev_tag} for the image encoder "
                       f"({out.get('expert_cache_mib')} of {out.get('expert_cache_full_mib')} MiB left)", flush=True)
             except ValueError as e:
