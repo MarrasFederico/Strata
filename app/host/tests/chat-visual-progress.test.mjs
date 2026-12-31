@@ -208,3 +208,28 @@ test('numbered URLs and Markdown citations count actual opened pages only', asyn
   assert.equal(webSummary('No references',[opened('rail')]).cited,false);
   assert.equal(webSummary(text,[{...opened('rail'),superseded:true}]),null);
 });
+
+test('a final file sweep does not turn the answer into a progress update', async () => {
+  const { finalTextBlockIndex, visibleAnswer } = await loadTs('lib/chat-visible.ts');
+  const blocks = [{ kind: 'text', text: 'Working…' }];
+  const groups = new ActivityGroups({ emit: frame => {
+    if (frame.closed) blocks.push({ kind: 'group', ...frame });
+  } });
+  for (let i = 0; i < 3; i++) groups.card({ id: String(i), name: 'read', scope: 'read', state: 'done' });
+  groups.text();
+  blocks.push({ kind: 'text', text: 'Answer' });
+  groups.addFile({ path: 'data.json', name: 'data.json', kind: 'code', status: 'modified' });
+  groups.end();
+
+  const message = { blocks, content: 'Working…Answer' };
+  assert.equal(blocks.length, 4);
+  assert.equal(visibleAnswer(message), 'Answer');
+  assert.equal(finalTextBlockIndex(blocks), 2);
+  const last = blocks.at(-1);
+  // Real or still-running work after the text means it was an interim update.
+  for (const change of [{ line: 'Read a file' }, { closed: false }, { files: [] }]) {
+    const pending = [...blocks.slice(0, -1), { ...last, ...change }];
+    assert.equal(finalTextBlockIndex(pending), -1);
+    assert.equal(visibleAnswer({ ...message, blocks: pending }), message.content);
+  }
+});
