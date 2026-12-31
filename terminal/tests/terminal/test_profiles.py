@@ -47,6 +47,40 @@ class OperatorProfileTests(unittest.TestCase):
             code = main(list(args))
         return code, json.loads(output.getvalue())
 
+    def test_native_mtp_plan_warns_about_the_effective_spec_without_editing_the_profile(self):
+        mtp = self.root / "mtp"
+        mtp.mkdir()
+        (mtp / "experts.bin").touch()
+        cfg = json.loads(self.config.read_text(encoding="utf-8"))
+        self.shard.write_bytes((Path(__file__).parent / "data" / "flash_next_iq3s_header.gguf").read_bytes())
+        cfg.update(model_name="renamed", backend="cuda", drafting="mtp")
+        native = cfg["args"] + ["--prefill", "auto", "--mtp", str(mtp)]
+        for extra, warn in (([], True), (["--spec", "1"], True), (["--spec", "2"], False),
+                            (["--spec", "4"], False)):
+            with self.subTest(extra=extra):
+                cfg["args"] = native + extra
+                original = json.dumps(cfg)
+                self.config.write_text(original, encoding="utf-8")
+                code, result = self.command("serve", "--config", str(self.config), "--offline", "--plan", "--json")
+                self.assertEqual(code, 0)
+                self.assertEqual(result["plan"]["engine_argv"], cfg["args"])
+                self.assertEqual(any("--spec" in n and "at least 2" in n for n in result["plan"]["notes"]), warn)
+                self.assertEqual(self.config.read_text(encoding="utf-8"), original)
+
+    def test_native_mtp_note_respects_engine_and_final_drafter(self):
+        from strata_cli.cli import _native_mtp_note
+
+        cfg = {"model_name": "Qwen3.8-Flash-Next", "backend": "cuda"}
+        native = ["--pack", "pack", "--native", str(self.shard)]
+        args = native + ["--mtp", "mtp"]
+        self.assertIsNone(_native_mtp_note({**cfg, "backend": "metal"}, args))
+        self.assertIsNone(_native_mtp_note({**cfg, "model_name": "Qwen4-35B-A3B"}, args))
+        self.assertIsNone(_native_mtp_note(cfg, native))
+        self.assertIsNone(_native_mtp_note(cfg, native + ["--mtp", "4"]))
+        self.assertIsNone(_native_mtp_note(cfg, args + ["--draft", "dflash2", "--draft-model", "df.pack"]))
+        self.assertIsNone(_native_mtp_note(cfg, args + ["--spec", "1", "--spec", "4"]))
+        self.assertIn("--spec", _native_mtp_note(cfg, args + ["--spec", "4", "--spec", "1"]))
+
     def test_saved_overrides_drive_serve_plan_without_rewriting_run_config_or_starting(self):
         before = self.config.read_bytes()
         code, created = self.command("profile", "create", "four-gpu", "--from-config", str(self.config),

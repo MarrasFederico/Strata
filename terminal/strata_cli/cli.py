@@ -934,6 +934,29 @@ def _move_saved_q4lite(path: Path, cfg: dict, notes) -> dict:
     return qwen4_kind.move_before_start(path, cfg, say=say)
 
 
+def _native_mtp_note(cfg: dict, args: list[str]) -> str | None:
+    """Check the final plan, after drafter selection and user overrides. Metal defaults to 2."""
+    from strata_control import drafting, user_args
+
+    if not {"--pack", "--native", "--mtp"}.issubset(args) or "--draft-model" in args:
+        return None
+    options = {group[0]: group[1] for group in user_args.groups(args) if len(group) == 2}
+    mtp = options.get("--mtp")
+    if not mtp or mtp.isdigit() or options.get("--draft") == "dflash2":
+        return None
+    try:
+        if int(options.get("--spec", "0")) >= 2:
+            return None
+    except ValueError:
+        pass
+    backend = str(cfg.get("backend") or "").strip().lower()
+    if backend != "cuda" and (backend or sys.platform == "darwin"):
+        return None
+    if drafting.supported_model(cfg.get("model_name"), named=True) or drafting.file_fit(args) == "fits":
+        return "On CUDA, native Flash Next MTP requires --spec with a value of at least 2."
+    return None
+
+
 def _launch_plan(ref: str, cli: argparse.Namespace | None = None) -> tuple[dict, list[str]]:
     path, saved, revision, cfg = _source(ref)
     moved_notes = io.StringIO()
@@ -975,6 +998,8 @@ def _launch_plan(ref: str, cli: argparse.Namespace | None = None) -> tuple[dict,
     notes = io.StringIO()
     with contextlib.redirect_stdout(notes):
         engine_argv = engine_args(effective_cfg)
+    if note := _native_mtp_note(effective_cfg, engine_argv):
+        print(note, file=notes)
     plan = {"profile": saved["id"] if saved else None, "profile_revision": revision,
             "source_config": str(path), "model_name": cfg.get("model_name"),
             "effective": values, "origin": origins, "server_argv": server_args,
