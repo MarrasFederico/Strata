@@ -7097,13 +7097,25 @@ class Service:
             return bool(fn(sources))
 
     def _vision_target_device(self) -> int | None:
-        """Target GPU device ordinal for multi-GPU single-device VRAM borrowing (None on single-GPU)."""
+        """The engine ordinal to borrow from, or None for the unscoped VRAM command."""
         v = self.vision
         if v is not None and getattr(v, "cuda_device", None) is not None:
             try:
-                return int(v.cuda_device)
+                card = int(v.cuda_device)
             except (TypeError, ValueError):
                 pass
+            else:
+                # vision_env selects a physical card. VRAM numbers cards in the engine's launch order,
+                # which child_env can reorder even for an automatic layer split (#12644).
+                spawn = getattr(self.engine, "spawn", None)
+                idx = _spawn_env_index(spawn) if isinstance(spawn, tuple) else -1
+                env = spawn[idx] if idx >= 0 else None
+                if isinstance(env, dict) and env.get("CUDA_DEVICE_ORDER") == "PCI_BUS_ID" and "CUDA_VISIBLE_DEVICES" in env:
+                    cards = [c.strip() for c in env["CUDA_VISIBLE_DEVICES"].split(",")]
+                    if all(c.isdecimal() for c in cards) and str(card) in cards:
+                        return cards.index(str(card))
+                    return None  # separate reader card or a mask we cannot map (e.g. UUIDs)
+                return card
         gpus = getattr(self, "gpus", None)
         if isinstance(gpus, (list, tuple)) and len(gpus) > 1:
             return 0

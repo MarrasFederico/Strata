@@ -71,6 +71,25 @@ class Elastic(unittest.TestCase):
         self.assertEqual(self.engine.calls, [2048])
         self.assertEqual(self.vision.starts, 1)
 
+    def test_the_reader_borrows_and_returns_on_the_engines_ordinal(self):
+        env = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "2,1,0,3"}
+        self.engine.spawn = ("engine", [], None, None, env, False, None)
+        self.vision.cuda_device = 2                       # the reader uses nvidia-smi numbering
+        self.picture()
+        self.svc.last_image_at = time.time() - 61
+        self.assertEqual(self.svc._vision_idle_down(), "down")
+        self.assertEqual(self.engine.calls, [2048, 0])
+        self.assertEqual(self.engine.devices, [0, 0])    # engine CUDA0 is physical card 2 (#12644)
+
+    def test_the_readers_card_must_be_in_the_engines_visible_order(self):
+        self.vision.cuda_device = 0
+        env = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+        self.engine.spawn = ("engine", [], None, None, env, False, None)
+        for mask, expected in (("2,0", 1), ("0,2", 0), ("2,1", None), ("GPU-abc", None), ("", None)):
+            with self.subTest(mask=mask):
+                env["CUDA_VISIBLE_DEVICES"] = mask
+                self.assertEqual(self.svc._vision_target_device(), expected)
+
     def test_an_idle_encoder_stops_and_the_cache_grows_back_whole(self):
         self.picture()
         self.assertEqual(self.svc._vision_idle_down(), "busy")             # a picture came just now
